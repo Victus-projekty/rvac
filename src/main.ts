@@ -3,13 +3,11 @@
 import { isMuted, playMusic, sfx, toggleMute, unlockAudio } from './audio.ts';
 import { H, W, continueGame, newGame, update, type Game, type Input } from './game.ts';
 import { HERO_PAL, ENEMIES, STAGES } from './stages.ts';
-import { SCALE, drawBackground, drawFigure, drawHud, drawWorld, setHeroPal, text, vignette } from './render.ts';
+import { FIG, dim, drawBackground, drawFigure, drawHud, drawWorld, idlePose, logo, postFx, renderScale, setHeroPal, setRenderScale, stageBanner, text } from './render.ts';
 
 setHeroPal(HERO_PAL);
 
 const canvas = document.getElementById('screen') as HTMLCanvasElement;
-canvas.width = W * SCALE;
-canvas.height = H * SCALE;
 const ctx = canvas.getContext('2d')!;
 
 const BEST_KEY = 'rvac.best';
@@ -150,8 +148,15 @@ function fit() {
   const availW = window.innerWidth - 16;
   const availH = window.innerHeight - (touchUi && !landscapePhone ? 190 : landscapePhone ? 8 : 60);
   const s = Math.max(0.5, Math.min(availW / W, availH / H));
-  canvas.style.width = `${Math.floor(W * s)}px`;
-  canvas.style.height = `${Math.floor(H * s)}px`;
+  const cssW = Math.floor(W * s), cssH = Math.floor(H * s);
+  canvas.style.width = `${cssW}px`;
+  canvas.style.height = `${cssH}px`;
+  // kreslíme v plném rozlišení displeje (strop kvůli výkonu a paměti)
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const rs = Math.min(3, (cssW * dpr) / W);
+  setRenderScale(rs);
+  canvas.width = Math.round(W * rs);
+  canvas.height = Math.round(H * rs);
 }
 window.addEventListener('resize', fit);
 fit();
@@ -183,36 +188,42 @@ function tickTitle() {
 }
 
 function drawTitle() {
-  drawBackground(ctx, 'station', titleT * 0.6, titleT);
-  vignette(ctx, 0.45);
-  // logo
-  ctx.save();
-  ctx.translate(W / 2, 74);
-  ctx.rotate(-0.04);
-  ctx.font = "900 64px system-ui, -apple-system, 'Segoe UI', sans-serif";
-  ctx.textAlign = 'center';
-  ctx.fillStyle = '#120f14';
-  ctx.fillText('RVÁČ', 4, 4);
-  const gr = ctx.createLinearGradient(0, -50, 0, 4);
-  gr.addColorStop(0, '#ffe27a');
-  gr.addColorStop(1, '#e8493a');
-  ctx.fillStyle = gr;
-  ctx.fillText('RVÁČ', 0, 0);
-  ctx.restore();
-  text(ctx, 'Baronův gang ovládl čtyři čtvrti. Vojta s tím skončí.', W / 2, 100, 9, '#e9e4d8', 'center', '600');
+  drawBackground(ctx, 'station', (titleT * 0.5) % 900, titleT, 1500);
+  dim(ctx, 0.25);
+  logo(ctx, W / 2, 82, titleT);
+  text(ctx, 'Baronův gang ovládl čtyři čtvrti. Vojta s tím skončí.', W / 2, 104, 9, '#efe8f6', 'center', '700');
 
-  // hrdina a protivník v póze
-  const pose = (arm: number) => ({ lean: 0.1, bA: [0.35, 2.55] as [number, number], fA: [arm, 2.2] as [number, number], bL: [-0.25, -0.12] as [number, number], fL: [0.3, 0.12] as [number, number], drop: 1.5 + Math.sin(titleT * 0.08), rot: 0, headTilt: 0 });
-  ctx.save(); ctx.translate(180, 214); ctx.scale(1.6, 1.6); drawFigure(ctx, HERO_PAL, pose(0.75)); ctx.restore();
-  ctx.save(); ctx.translate(300, 214); ctx.scale(-1.9, 1.9); drawFigure(ctx, ENEMIES.boss4.pal, pose(0.6)); ctx.restore();
+  // hrdina a Baron proti sobě, s odrazem na mokrém nástupišti
+  const pair = (alpha: number, flip: number) => {
+    ctx.save(); ctx.globalAlpha = alpha;
+    ctx.translate(186, 224); ctx.scale(1.5 * FIG, 1.5 * FIG * flip);
+    drawFigure(ctx, HERO_PAL, idlePose(titleT, 0.75), { face: 1 }); ctx.restore();
+    ctx.save(); ctx.globalAlpha = alpha;
+    ctx.translate(296, 224); ctx.scale(-1.72 * FIG, 1.72 * FIG * flip);
+    drawFigure(ctx, ENEMIES.boss4.pal, idlePose(titleT + 40, 0.6), { face: -1 }); ctx.restore();
+  };
+  pair(0.22, -0.8);
+  pair(1, 1);
+  postFx(ctx);
 
-  const items = reached > 0 ? ['Nová hra', `Pokračovat: ${reached + 1}. ${STAGES[reached].name}`] : ['Nová hra'];
+  const items = reached > 0 ? ['NOVÁ HRA', `POKRAČOVAT · ${reached + 1}. ${STAGES[reached].name.toUpperCase()}`] : ['NOVÁ HRA'];
   items.forEach((s, i) => {
     const sel = i === menuSel;
-    text(ctx, (sel ? '▶ ' : '') + s, W / 2, 238 + i * 13, 10, sel ? (Math.floor(titleT / 20) % 2 ? '#ffd84a' : '#fff') : '#a8a2b4', 'center');
+    const y = 238 + i * 15;
+    if (sel) {
+      ctx.font = "900 9px system-ui, -apple-system, 'Segoe UI', sans-serif";
+      const w = ctx.measureText(s).width + 26;
+      const pulse = 0.75 + 0.25 * Math.sin(titleT * 0.12);
+      ctx.fillStyle = `rgba(255,194,58,${0.9 * pulse})`;
+      ctx.beginPath(); ctx.roundRect(W / 2 - w / 2, y - 9, w, 12.5, 6.25); ctx.fill();
+      ctx.fillStyle = '#1a1008';
+      ctx.textAlign = 'center';
+      ctx.fillText(s, W / 2, y);
+      ctx.textAlign = 'left';
+    } else text(ctx, s, W / 2, y, 8, '#c8c0d8', 'center', '800');
   });
-  if (best > 0) text(ctx, `Rekord ${best}`, W - 8, H - 6, 7, '#8c8698', 'right', '600');
-  text(ctx, isTouch ? 'Ťukni na úder' : 'Enter nebo J', 8, H - 6, 7, '#8c8698', 'left', '600');
+  if (best > 0) text(ctx, `REKORD ${best}`, W - 8, H - 6, 6.5, '#b8b0c8', 'right', '800');
+  text(ctx, isTouch ? 'ťukni na úder' : 'Enter nebo J', 8, H - 6, 6.5, '#b8b0c8', 'left', '700');
 }
 
 let lastMusicStage = -1;
@@ -247,21 +258,13 @@ function drawGame() {
   const g = game!;
   drawWorld(ctx, g);
   drawHud(ctx, g, best);
-  if (g.phase === 'intro') {
-    const a = Math.min(1, g.phaseT / 20, (150 - g.phaseT) / 20);
-    ctx.globalAlpha = Math.max(0, a);
-    ctx.fillStyle = 'rgba(8,7,12,0.7)';
-    ctx.fillRect(0, 100, W, 56);
-    text(ctx, `${g.stageIdx + 1}. ${g.stage.name.toUpperCase()}`, W / 2, 128, 22, '#ffd84a', 'center', '900');
-    text(ctx, g.stage.sub, W / 2, 146, 9, '#e9e4d8', 'center', '600');
-    ctx.globalAlpha = 1;
-  }
+  if (g.phase === 'intro') stageBanner(ctx, g.stageIdx + 1, g.stage.name, g.stage.sub, g.phaseT);
   if (g.phase === 'clear' && g.phaseT > 20) {
     text(ctx, 'ČTVRŤ VYČIŠTĚNA', W / 2, 120, 22, '#ffd84a', 'center', '900');
     text(ctx, `skóre ${g.score}`, W / 2, 138, 10, '#fff', 'center');
   }
   if (g.phase === 'over') {
-    vignette(ctx, Math.min(0.7, g.phaseT / 60));
+    dim(ctx, Math.min(0.7, g.phaseT / 60));
     text(ctx, 'KONEC HRY', W / 2, 118, 26, '#e8493a', 'center', '900');
     if (g.phaseT > 60) {
       text(ctx, isTouch ? 'Úder = pokračovat od této čtvrti · Kop = menu' : 'Enter = pokračovat od této čtvrti · K = menu', W / 2, 140, 9, '#e9e4d8', 'center', '600');
@@ -269,13 +272,13 @@ function drawGame() {
     }
   }
   if (g.phase === 'win') {
-    vignette(ctx, Math.min(0.6, g.phaseT / 80));
+    dim(ctx, Math.min(0.6, g.phaseT / 80));
     text(ctx, 'BARON PADL', W / 2, 104, 26, '#ffd84a', 'center', '900');
     text(ctx, 'Ulice jsou zase klidné. Aspoň do zítřka.', W / 2, 124, 10, '#e9e4d8', 'center', '600');
     text(ctx, `Konečné skóre ${g.score}${g.score >= best ? ' – nový rekord!' : ''}`, W / 2, 142, 11, '#fff', 'center');
   }
   if (paused) {
-    vignette(ctx, 0.55);
+    dim(ctx, 0.55);
     text(ctx, 'PAUZA', W / 2, 120, 24, '#fff', 'center', '900');
     text(ctx, isTouch ? 'Ťukni na ❚❚' : 'Esc pokračovat · M zvuk ' + (isMuted() ? 'vypnutý' : 'zapnutý'), W / 2, 140, 9, '#e9e4d8', 'center', '600');
   }
@@ -293,7 +296,9 @@ function frame(now: number) {
     clearPress();
     acc -= STEP;
   }
-  ctx.setTransform(SCALE, 0, 0, SCALE, 0, 0);
+  const rs = renderScale();
+  ctx.setTransform(rs, 0, 0, rs, 0, 0);
+  ctx.imageSmoothingQuality = 'high';
   if (screen === 'title') drawTitle(); else drawGame();
   requestAnimationFrame(frame);
 }
