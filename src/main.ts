@@ -10,8 +10,10 @@ const $ = (id: string) => document.getElementById(id)!;
 const canvas = $('screen') as HTMLCanvasElement;
 const store = { get: (k: string) => { try { return localStorage.getItem('rvac.' + k); } catch { return null; } }, set: (k: string, v: string) => { try { localStorage.setItem('rvac.' + k, v); } catch { /* soukromé okno */ } } };
 let best = Number(store.get('best') ?? 0), reached = Math.min(3, Number(store.get('stage') ?? 0));
-const isTouch = matchMedia('(pointer: coarse)').matches || (navigator.maxTouchPoints > 0 && !matchMedia('(pointer: fine)').matches);
+let isTouch = matchMedia('(pointer: coarse)').matches || (navigator.maxTouchPoints > 0 && !matchMedia('(pointer: fine)').matches);
 document.body.classList.toggle('touch', isTouch);
+// tablet s klávesnicí nebo myší: ovládání se ukáže až po prvním dotyku
+addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch' && !isTouch) { isTouch = true; document.body.classList.add('touch'); } }, true);
 
 type Screen = 'load' | 'title' | 'play';
 let screen: Screen = 'load', game: Game | null = null, paused = false, menuOn = false, demoT = 0;
@@ -21,7 +23,7 @@ const held = new Set<string>();
 const edge = { punch: false, kick: false, jump: false, dodge: false, special: false };
 type Act = keyof typeof edge;
 const stickDir = { x: 0, y: 0 };
-const hold = { block: false, dodge: false };
+const hold = { block: false, dodge: false, run: false };
 const DIR: Record<string, string> = { ArrowLeft: 'l', KeyA: 'l', ArrowRight: 'r', KeyD: 'r', ArrowUp: 'u', KeyW: 'u', ArrowDown: 'd', KeyS: 'd' };
 const ACT: Record<string, Act | 'block'> = { KeyJ: 'punch', KeyZ: 'punch', KeyY: 'punch', KeyK: 'kick', KeyX: 'kick', Space: 'jump', KeyC: 'jump', ShiftLeft: 'dodge', ShiftRight: 'dodge', KeyL: 'block', KeyV: 'block', KeyI: 'special', KeyF: 'special' };
 addEventListener('keydown', (e) => {
@@ -37,20 +39,45 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyM') toggleMute();
 });
 addEventListener('keyup', (e) => { const d = DIR[e.code], a = ACT[e.code]; if (d) held.delete(d); if (a === 'block') hold.block = false; if (a === 'dodge') hold.dodge = false; });
-const release = () => { held.clear(); hold.block = hold.dodge = false; stickDir.x = stickDir.y = 0; };
+const release = () => { held.clear(); hold.block = hold.dodge = false; dropTouch(); };
 addEventListener('blur', () => { release(); if (!robot && screen === 'play' && !menuOn) pause(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden && screen === 'play' && !menuOn) pause(); });
+// Dotyk: Safari na iPadu zákaz zvětšování ze stránky nebere, dva prsty se proto zachytí tady.
 {
-  const st = $('stick'), kn = $('knob'); let id = -1;
-  const mv = (e: PointerEvent) => { const r = st.getBoundingClientRect(); let x = (e.clientX - r.left - r.width / 2) / (r.width / 2), y = (e.clientY - r.top - r.height / 2) / (r.height / 2); const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; } kn.style.transform = `translate(${x * 36}px,${y * 36}px)`; stickDir.x = l > 0.22 ? x : 0; stickDir.y = l > 0.22 ? y : 0; };
-  const up = (e: PointerEvent) => { if (e.pointerId !== id) return; id = -1; stickDir.x = stickDir.y = 0; kn.style.transform = ''; };
-  st.addEventListener('pointerdown', (e) => { e.preventDefault(); unlockAudio(); id = e.pointerId; st.setPointerCapture(id); mv(e); }); st.addEventListener('pointermove', (e) => { if (e.pointerId === id) mv(e); }); st.addEventListener('pointerup', up); st.addEventListener('pointercancel', up);
-  document.querySelectorAll<HTMLElement>('.tb').forEach((b) => {
-    const k = b.dataset.k!;
-    b.addEventListener('pointerdown', (e) => { e.preventDefault(); unlockAudio(); b.classList.add('on'); b.setPointerCapture(e.pointerId); if (k === 'pause') pause(); else if (k === 'block') hold.block = true; else { edge[k as Act] = true; if (k === 'dodge') hold.dodge = true; } });
-    const off = () => { b.classList.remove('on'); if (k === 'block') hold.block = false; if (k === 'dodge') hold.dodge = false; };
-    b.addEventListener('pointerup', off); b.addEventListener('pointercancel', off); b.addEventListener('contextmenu', (e) => e.preventDefault());
+  const no = { passive: false } as const, stop = (e: Event) => { if (e.cancelable) e.preventDefault(); };
+  for (const n of ['gesturestart', 'gesturechange', 'gestureend', 'dblclick']) document.addEventListener(n, stop, no);
+  for (const n of ['touchstart', 'touchmove', 'touchend'] as const) document.addEventListener(n, (e) => { if (e.touches.length > 1 || !menuOn) stop(e); }, no);
+}
+let dropTouch = () => { /* doplní se níž */ };
+{
+  const st = $('stick'), kn = $('knob'); let id = -1, cx = 0, cy = 0, rad = 60;
+  // joystick vznikne tam, kde palec dopadne; přetažením za okraj se běží
+  const move = (x: number, y: number) => {
+    let dx = (x - cx) / rad, dy = (y - cy) / rad; const l = Math.hypot(dx, dy); if (l > 1) { dx /= l; dy /= l; }
+    kn.style.transform = `translate(${dx * rad * 0.62}px,${dy * rad * 0.62}px)`; stickDir.x = l > 0.2 ? dx : 0; stickDir.y = l > 0.2 ? dy : 0;
+    hold.run = l > (hold.run ? 1.25 : 1.5); st.classList.toggle('run', hold.run);
+  };
+  const drop = () => { id = -1; stickDir.x = stickDir.y = 0; hold.run = false; kn.style.transform = st.style.transform = ''; st.classList.remove('on', 'run'); };
+  $('zoneL').addEventListener('pointerdown', (e) => {
+    e.preventDefault(); unlockAudio(); if (id !== -1) return; id = e.pointerId; st.style.transform = '';
+    const r = st.getBoundingClientRect(), ox = r.left + r.width / 2, oy = r.top + r.height / 2; rad = r.width / 2;
+    cx = Math.max(rad * 0.75, e.clientX); cy = Math.min(innerHeight - rad * 0.75, e.clientY); st.style.transform = `translate(${cx - ox}px,${cy - oy}px)`; st.classList.add('on'); move(e.clientX, e.clientY);
   });
+  // tlačítka: platí i dotyk těsně vedle a palec může přejet z jednoho na druhé
+  const pads = Array.from(document.querySelectorAll<HTMLElement>('#pads .tb')), down = new Map<number, HTMLElement>();
+  const find = (x: number, y: number, k: number) => { let best: HTMLElement | null = null, bd = k; for (const b of pads) { const r = b.getBoundingClientRect(), d = Math.hypot(x - r.left - r.width / 2, y - r.top - r.height / 2) / (r.width / 2); if (d < bd) { bd = d; best = b; } } return best; };
+  const sync = () => { const on = new Set(down.values()); for (const b of pads) b.classList.toggle('on', on.has(b)); hold.block = on.has($('t-block')); hold.dodge = on.has($('t-dodge')); };
+  const press = (p: number, b: HTMLElement) => { down.set(p, b); const k = b.dataset.k!; if (k !== 'block') edge[k as Act] = true; sync(); };
+  $('zoneR').addEventListener('pointerdown', (e) => { e.preventDefault(); unlockAudio(); const b = find(e.clientX, e.clientY, 1.6); if (b) press(e.pointerId, b); });
+  addEventListener('pointermove', (e) => {
+    if (e.pointerId === id) { move(e.clientX, e.clientY); return; }
+    const cur = down.get(e.pointerId); if (!cur) return; const b = find(e.clientX, e.clientY, 0.95); if (b && b !== cur) press(e.pointerId, b);
+  });
+  const up = (e: PointerEvent) => { if (e.pointerId === id) drop(); if (down.delete(e.pointerId)) sync(); };
+  addEventListener('pointerup', up); addEventListener('pointercancel', up);
+  dropTouch = () => { drop(); down.clear(); sync(); };
+  $('t-pause').addEventListener('pointerdown', (e) => { e.preventDefault(); unlockAudio(); pause(); });
+  $('touch').addEventListener('contextmenu', (e) => e.preventDefault());
 }
 canvas.addEventListener('pointerdown', () => unlockAudio());
 let padPrev: boolean[] = [], padHold = { block: false, dodge: false }, padDir = { x: 0, y: 0 };
@@ -66,7 +93,7 @@ let robot: ((g: Game) => Input) | null = null;
 function takeInput(): Input {
   if (robot && game) return robot(game);
   const x = (held.has('r') ? 1 : 0) - (held.has('l') ? 1 : 0) || stickDir.x || padDir.x, y = (held.has('d') ? 1 : 0) - (held.has('u') ? 1 : 0) || stickDir.y || padDir.y;
-  const i: Input = { x, y, ...edge, block: hold.block || padHold.block, run: hold.dodge || padHold.dodge };
+  const i: Input = { x, y, ...edge, block: hold.block || padHold.block, run: hold.dodge || hold.run || padHold.dodge };
   edge.punch = edge.kick = edge.jump = edge.dodge = edge.special = false;
   return i;
 }
@@ -87,7 +114,7 @@ function menuBack() { back?.(); }
 function closeMenu() { menuOn = false; $('menu').className = ''; if (screen === 'play') document.body.classList.add('play'); }
 
 const MOVES_HTML = () => `<ul class="moves">${(isTouch
-  ? [['ÚDER ×4', 'řada úderů'], ['KOP ×3', 'řada kopů'], ['ÚDER, KOP', 'podmet'], ['ÚDER ×2, KOP', 'zvedák do vzduchu'], ['ÚDER ×3, KOP', 'kop stranou'], ['ÚHYB', 'na poslední chvíli zpomalí čas'], ['ÚHYB podržet', 'běh, z něj výpad nebo skokový kop'], ['KRYT', 'těsně před ranou ji odrazí'], ['KRYT + ÚDER', 'chytit, pak ÚDER koleno, KOP hod'], ['FURIE', 'stojí půl žlutého ukazatele']]
+  ? [['ÚDER ×4', 'řada úderů'], ['KOP ×3', 'řada kopů'], ['ÚDER, KOP', 'podmet'], ['ÚDER ×2, KOP', 'zvedák do vzduchu'], ['ÚDER ×3, KOP', 'kop stranou'], ['ÚHYB', 'na poslední chvíli zpomalí čas'], ['JOYSTICK za okraj', 'běh, z něj výpad nebo skokový kop'], ['KRYT', 'těsně před ranou ji odrazí'], ['KRYT + ÚDER', 'chytit, pak ÚDER koleno, KOP hod'], ['FURIE', 'stojí půl žlutého ukazatele']]
   : [['<kbd>J</kbd> ×4', 'řada úderů'], ['<kbd>K</kbd> ×3', 'řada kopů'], ['<kbd>J</kbd> <kbd>K</kbd>', 'podmet'], ['<kbd>J</kbd> <kbd>J</kbd> <kbd>K</kbd>', 'zvedák do vzduchu'], ['<kbd>J</kbd> <kbd>J</kbd> <kbd>J</kbd> <kbd>K</kbd>', 'kop stranou'], ['<kbd>mezerník</kbd>', 'skok, ve vzduchu úder nebo kop'], ['<kbd>Shift</kbd>', 'úhyb, na poslední chvíli zpomalí čas'], ['<kbd>Shift</kbd> podržet', 'běh, z něj výpad nebo skokový kop'], ['<kbd>L</kbd>', 'kryt, těsně před ranou ji odrazí'], ['<kbd>L</kbd> + <kbd>J</kbd>', 'chytit, pak <kbd>J</kbd> koleno, <kbd>K</kbd> hod'], ['<kbd>I</kbd>', 'furie, stojí půl žlutého ukazatele'], ['<kbd>M</kbd> <kbd>Esc</kbd>', 'zvuk, pauza']]
 ).map(([a, b]) => `<li><b>${a}</b> ${b}</li>`).join('')}</ul>`;
 const optItems = (again: (k: number) => void, at: number): Item[] => [
@@ -135,7 +162,7 @@ function tutorial(g: Game) {
   if (g.stageIdx > 1 || g.phase !== 'play') return;
   const K = (a: string, b: string) => (isTouch ? `<kbd>${b}</kbd>` : `<kbd>${a}</kbd>`);
   if (g.waveActive && g.waveIdx === 0 && g.waveT > 60) hint('hit', `${K('J', 'ÚDER')} úder, ${K('K', 'KOP')} kop. Kombinuj je.`, 6);
-  if (g.waveIdx === 1 && !g.waveActive) hint('run', isTouch ? 'Podrž <kbd>ÚHYB</kbd> a běž.' : 'Podrž <kbd>Shift</kbd> a běž.', 5);
+  if (g.waveIdx === 1 && !g.waveActive) hint('run', isTouch ? 'Přetáhni joystick za okraj a poběžíš.' : 'Podrž <kbd>Shift</kbd> a běž.', 5);
   if (g.waveActive && g.waveIdx === 1 && g.waveT > 80) hint('dodge', `${K('Shift', 'ÚHYB')} úhyb, ${K('L', 'KRYT')} kryt.`, 6);
   if (g.fighters.some((f) => !f.hero && f.state === 'dizzy' && !f.def?.heavy)) hint('grab', `Otřeseného soupeře chytíš: ${K('J', 'ÚDER')}, pak ${K('K', 'KOP')} hod.`, 5);
   if (g.rage >= 50) hint('fury', `Furie je připravená: ${K('I', 'FURIE')}.`, 5);

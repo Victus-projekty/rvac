@@ -2,7 +2,7 @@
 <html lang="cs">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, viewport-fit=cover, user-scalable=no" />
     <meta name="theme-color" content="#08070c" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="description" content="Rváč: pouliční 3D bojovka v prohlížeči. Vojta proti Baronovu gangu ve čtyřech čtvrtích." />
@@ -28,8 +28,9 @@
     </div>
     <div id="banner"></div>
     <div id="touch">
+      <div id="zoneL"></div><div id="zoneR"></div>
       <div id="stick"><div id="knob"></div></div>
-      <div class="right">
+      <div class="right" id="pads">
         <button class="tb s" id="t-block" data-k="block">KRYT</button>
         <button class="tb s" id="t-dodge" data-k="dodge">ÚHYB</button>
         <button class="tb s fury" id="t-special" data-k="special">FURIE</button>
