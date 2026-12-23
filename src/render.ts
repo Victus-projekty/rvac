@@ -102,7 +102,7 @@ export class Renderer {
     this.scene.fog = new THREE.Fog(w.fog.color, w.fog.near, w.fog.far); this.scene.background = new THREE.Color(w.fog.color);
     this.scene.environment?.dispose(); this.scene.environment = this.pmrem.fromScene(w.env, 0.03).texture; this.scene.environmentIntensity = w.envPower;
     this.key.color.set(w.key.color); this.key.intensity = w.key.power; this.rim.color.set(w.rim.color); this.rim.intensity = w.rim.power; this.hemi.color.set(w.hemi.sky); this.hemi.groundColor.set(w.hemi.ground); this.hemi.intensity = w.hemi.power;
-    CHAR_LIGHT.fill.value.set(w.key.color).lerp(new THREE.Color('#fff'), 0.45).multiplyScalar(0.42); CHAR_LIGHT.rim.value.set(w.rim.color).multiplyScalar(1.5); this.fx.setRain(w.rain); this.fx.moteColor = w.motes; this.applyGrade(); progress(0.45); await wait();
+    CHAR_LIGHT.fill.value.set(w.key.color).lerp(new THREE.Color('#fff'), 0.45).multiplyScalar(0.56); CHAR_LIGHT.rim.value.set(w.rim.color).multiplyScalar(1.5); this.fx.setRain(w.rain); this.fx.moteColor = w.motes; this.applyGrade(); progress(0.45); await wait();
     if (Physics.ready()) { this.phys = new Physics(g.stage.length, w.back); this.scene.add(this.phys.group); for (const j of w.junk) this.phys.add(junkMesh(j.kind), j.x, j.y, j.z, { ry: j.r }); for (let i = 0; i < 60; i++) this.phys.step(1 / 60); }
     mark('phys'); const kinds = ['hero', ...new Set(g.stage.waves.flatMap((q) => q.spawns.map((s) => s.k)))];
     for (const [i, k] of kinds.entries()) { buildKit(k, LOOKS[k], this.kitQ); progress(0.5 + (0.4 * (i + 1)) / kinds.length); await wait(); }
@@ -153,7 +153,23 @@ export class Renderer {
     this.scene.add(body.root, trail.mesh); this.views.set(f.id, v);
     return v;
   }
-  private dropView(id: number) { const v = this.views.get(id); if (!v) return; this.scene.remove(v.body.root, v.trail.mesh, ...v.blob); if (v.scooter) this.scene.remove(v.scooter.obj); v.body.dispose(); this.views.delete(id); }
+  private dropView(id: number) { const v = this.views.get(id); if (!v) return; if (v.an.rag) Ragdoll.all.delete(v.an.rag); this.scene.remove(v.body.root, v.trail.mesh, ...v.blob); if (v.scooter) this.scene.remove(v.scooter.obj); v.body.dispose(); this.views.delete(id); }
+  /** Pohled na nejbližšího soupeře a místo, kam má dosednout právě letící rána. */
+  private aimAt(f: Fighter, v: View, g: Game) {
+    let best: Fighter | null = null, bd = 9;
+    for (const e of g.fighters) { if (e.hero === f.hero || e.hp <= 0 || e.state === 'dead' || e.gone) continue; const d = Math.hypot(e.x - f.x, e.z - f.z) + (Math.abs(Math.atan2(Math.sin(Math.atan2(e.x - f.x, e.z - f.z) - f.yaw), Math.cos(Math.atan2(e.x - f.x, e.z - f.z) - f.yaw))) > 1.4 ? 2.5 : 0); if (d < bd) { bd = d; best = e; } }
+    const o = best && this.views.get(best.id), an = v.an; an.aim = null;
+    if (!best || !o) { an.look = null; return; }
+    an.look = (an.look ?? new THREE.Vector3()).setFromMatrixPosition(o.body.bones[B.head].matrixWorld);
+    if (f.state !== 'attack' || !f.move || f.move === 'fury') return;
+    const mv = MOVES[f.move] as Move; if (mv.limb === 'weapon' || mv.limb === 'body') return;
+    const h = mv.hits[Math.min(f.hitIdx, mv.hits.length - 1)] ?? mv.hits[0], w = clamp((f.t - h[0] + 5) / 4, 0, 1) * clamp((h[1] + 6 - f.t) / 5, 0, 1);
+    if (w <= 0 || bd > mv.reach * 1.25 + 0.15) return;
+    const at = mv.at === 'head' ? B.head : mv.at === 'body' ? B.spine : B.shinL, p = (this.aimP ??= new THREE.Vector3()).setFromMatrixPosition(o.body.bones[at].matrixWorld);
+    if (mv.at === 'head') p.y += 0.075 * o.body.scale; const dx = f.x - p.x, dz = f.z - p.z, d = Math.hypot(dx, dz) || 1, off = (mv.at === 'head' ? 0.1 : mv.at === 'body' ? 0.15 : 0.08) * o.body.scale + (mv.limb.startsWith('foot') ? 0.1 : 0.09);
+    p.x += (dx / d) * off; p.z += (dz / d) * off; an.aim = { limb: mv.limb, p: p.clone(), w: w * 0.92 };
+  }
+  private aimP: THREE.Vector3 | null = null;
   private drawFighter(f: Fighter, dt: number, g: Game) {
     const v = this.view(f); v.seen = true;
     if (f.weapon !== (v.weapon?.kind ?? null)) {
@@ -165,8 +181,10 @@ export class Renderer {
     if (ride && !v.scooter) { v.scooter = scooterMesh(); this.scene.add(v.scooter.obj); }
     if (!ride && v.scooter) { this.scene.remove(v.scooter.obj); v.scooter = null; }
     if (v.scooter) { const o = v.scooter.obj; o.position.set(f.x, Math.abs(Math.sin(this.time * 31)) * 0.008, f.z); o.rotation.set(Math.sin(this.time * 21) * 0.008, f.yaw, 0); v.scooter.wheels.forEach((w) => { w.rotation.x += (Math.abs(f.vx) * dt) / 0.25; }); if (Math.random() < dt * 40) this.fx.dust(f.x - Math.sign(f.vx) * 0.8, f.z, 1, 0.3, '#9a9aa2', 0.16, 0.25); }
+    this.aimAt(f, v, g);
     v.an.update(f, dt);
-    v.body.root.updateMatrixWorld(true);
+    const U = v.body.U; U.uHurt.value += (clamp(1 - f.hp / f.maxHp, 0, 1) - U.uHurt.value) * Math.min(1, dt * 4);
+    U.uDirt.value = f.state === 'down' ? Math.min(0.7, U.uDirt.value + dt * 0.4) : Math.max(f.hero ? 0 : 0.12, U.uDirt.value - dt * 0.012);
     const flash = f.flash / 7; v.body.flash.value += (flash - v.body.flash.value) * 0.5;
     v.body.fade.value = f.state === 'dead' && !f.hero ? clamp((f.t - 120) / 80, 0, 1) : 0;
     // stopa za úderem
@@ -245,6 +263,7 @@ export class Renderer {
     this.time += dt;
     for (const v of this.views.values()) v.seen = false;
     Ragdoll.obstacles = g.props.filter((p) => !p.broken).map((p) => ({ x: p.x, z: p.z, r: p.kind === 'crate' ? 0.31 : 0.27, h: p.kind === 'crate' ? 0.6 : 0.8 }));
+    Ragdoll.walkers = g.fighters.filter((f) => !f.gone && f.y < 0.3 && !['fly', 'down', 'dead', 'getup', 'ride'].includes(f.state)).map((f) => ({ x: f.x, z: f.z, r: 0.13 * f.scale }));
     for (const f of g.fighters) this.drawFighter(this.lerp(f, alpha), dt, g);
     for (const [id, v] of this.views) if (!v.seen) this.dropView(id);
     this.syncProps(g, dt, alpha);

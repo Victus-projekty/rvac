@@ -26,6 +26,15 @@ export const REST = {
   leg: { d: new THREE.Vector3(0, -1, 0), n: new THREE.Vector3(1, 0, 0) },
 };
 
+/** Pružina ve třech osách pro setrvačnost částí těla. */
+class Sp3 {
+  p = V(); v = V();
+  constructor(private k: number, private c: number) {}
+  step(h: number) { this.v.addScaledVector(this.p, -this.k * h).multiplyScalar(Math.max(0, 1 - this.c * h)); this.p.addScaledVector(this.v, h); }
+}
+/** Kam míří právě letící pěst nebo noha (svět) a jak silně se k cíli přitáhne. */
+export interface Aim { limb: 'handL' | 'handR' | 'footL' | 'footR'; p: THREE.Vector3; w: number }
+
 interface Foot { x: number; y: number; z: number; sx: number; sz: number; tx: number; tz: number; t: number; dur: number; yaw: number; swing: boolean }
 
 export class Animator {
@@ -39,6 +48,13 @@ export class Animator {
   yaw = 0; time = Math.random() * 10; runPh = 0; speed = 0;
   // pružiny: náklon, otřes, dosednutí
   sp = { px: 0, py: 0, pz: 0, vx: 0, vy: 0, vz: 0, dip: 0, vdip: 0, lean: 0, leanS: 0 };
+  vel = new Float32Array(C.N);
+  part = { chest: new Sp3(150, 11), head: new Sp3(210, 12), hL: new Sp3(170, 12), hR: new Sp3(170, 12), hip: new Sp3(190, 15) };
+  lvx = 0; lvz = 0; ax = 0; az = 0; exert = 0; brPh = Math.random() * 6; landedSeen = false; wasDriven = false;
+  gait = { sway: 0, roll: 0, yaw: 0, z: 0 };
+  look: THREE.Vector3 | null = null; aim: Aim | null = null; lookY = 0; lookP = 0;
+  faceUp = true; yawOff = 0; blink = 2; lid = 0; jaw = 0; hp = 1;
+  prevW = new Float32Array(45); prevDt = 0; // polohy kloubů v minulém snímku: z nich tělo při pádu převezme rozběh
   hurtSeen = 0; lastState = ''; lastMove: string | null = null; lastT = 0;
   rag: Ragdoll | null = null;
   snap: { q: THREE.Quaternion[]; p: THREE.Vector3; t: number } | null = null;
@@ -60,7 +76,7 @@ export class Animator {
     const T = this.tgt, st = this.stance, s = f.scale;
     const loc = Math.hypot(f.vx, f.vz) / s;
     this.speed += (loc - this.speed) * Math.min(1, dt * 12);
-    const breathe = Math.sin(this.time * 2.3 + this.phase);
+    const breathe = Math.sin(this.brPh) * (1 + this.exert * 1.8), tired = 1 - clamp(this.hp / 0.35, 0, 1);
     switch (f.state) {
       case 'attack': {
         const mv = MOVES[f.move!] as Move, beats = P.BEATS[f.move!];
@@ -124,7 +140,11 @@ export class Animator {
       case 'grabbed': T.set(P.HELD); T[C.tr + 1] = Math.sin(this.time * 9) * 0.12; T[C.tr] += f.flash > 0 ? 0.35 : 0; T[C.hip + 1] += f.flash > 0 ? 0.1 : 0; return { k: 26, feet: false };
       case 'throw': this.mix(T, f.t < 7 ? P.THROW_W : P.THROW_S, f.t < 7 ? P.THROW_S : st, f.t < 7 ? (f.t / 7) ** 2 : smooth(clamp((f.t - 12) / 22, 0, 1))); return { k: 45, feet: true };
       case 'pickup': this.mix(T, st, P.PICK, Math.sin((f.t / Math.max(1, f.dur)) * Math.PI)); return { k: 26, feet: false };
-      case 'getup': { const q = clamp(f.t / Math.max(1, f.dur), 0, 1); this.mix(T, P.CROUCH, st, smooth(clamp((q - 0.42) / 0.58, 0, 1))); return { k: 24, feet: true }; }
+      case 'getup': { // ze zad přes posed, z břicha přes vzpor
+        const q = clamp(f.t / Math.max(1, f.dur), 0, 1), low = this.faceUp ? P.SIT : P.PRONE;
+        if (q < 0.6) this.mix(T, low, P.CROUCH, smooth(clamp((q - 0.26) / 0.3, 0, 1))); else this.mix(T, P.CROUCH, st, smooth((q - 0.6) / 0.4));
+        return { k: 20, feet: true };
+      }
       case 'ride': T.set(P.RIDE); T[C.hip + 1] += Math.sin(this.time * 38) * 0.004; T[C.tr] += Math.sin(this.time * 3) * 0.03; return { k: 20, feet: true };
       default: break;
     }
@@ -139,7 +159,7 @@ export class Animator {
     const bounce = f.kind === 'hero' || f.kind === 'fast' ? 0.011 : 0.004;
     T[C.hip + 1] += breathe * 0.005 + Math.sin(this.time * 5.4 + this.phase) * bounce * (1 - walk) - walk * 0.012;
     T[C.hip] += Math.sin(this.time * 1.3 + this.phase) * 0.014 * (1 - walk);
-    T[C.tr] += breathe * 0.016; T[C.L + 1] += breathe * 0.008; T[C.R + 1] += Math.sin(this.time * 2.3 + this.phase + 0.7) * 0.008;
+    T[C.tr] += breathe * 0.016 + tired * 0.13; T[C.hip + 1] -= tired * 0.025; T[C.hd] += tired * 0.08; T[C.L + 1] -= tired * 0.06; T[C.R + 1] -= tired * 0.075; T[C.L + 1] += breathe * 0.008; T[C.R + 1] += Math.sin(this.time * 2.3 + this.phase + 0.7) * 0.008;
     T[C.L + 2] += Math.sin(this.time * 2.7 + this.phase) * 0.014 * (1 - walk); T[C.R + 2] += Math.sin(this.time * 2.7 + 2 + this.phase) * 0.012 * (1 - walk);
     if (run > 0.02) {
       const base = this.cur.slice(0, 0); void base;
@@ -177,22 +197,28 @@ export class Animator {
   private stepped(i: number, run: boolean) { const f = this.feet[i]; this.sp.vdip -= run ? 0.25 : 0.08; this.onStep?.(f.x, f.z, run); }
 
   update(f: Fighter, dt: number, groundY = 0) {
-    this.time += dt;
+    this.time += dt; this.brPh += dt * (2.1 + this.exert * 2.6);
+    this.hp = f.hp / Math.max(1, f.maxHp);
+    const busy = f.state === 'attack' || f.state === 'hurt' || f.state === 'dodge' || (f.run && this.speed > 3);
+    this.exert = clamp(this.exert + dt * (busy ? 0.3 : -0.09), 0, 1);
     const root = this.body.root, s = this.body.scale;
     const limp = f.state === 'fly' || f.state === 'down' || f.state === 'dead';
     if (!this.init) { this.init = true; this.yaw = f.yaw; this.feetHome(f, true); }
     if (limp) {
-      if (!this.rag) { this.apply(f); this.rag = new Ragdoll(this, f); }
+      if (!this.rag) { this.apply(f); this.rag = new Ragdoll(this, f, this.prevW, this.prevDt); }
       this.rag.step(f, dt);
       this.rag.write(this, f);
+      this.face(f, dt, true); this.finish(dt);
       this.lastState = f.state; this.snap = null; this.hurtSeen = f.hurtN;
       return;
     }
     if (this.rag) { // z ragdollu zpátky do animace: plynulé prolnutí kostí
       this.yaw = f.yaw;
       root.position.set(f.x, f.y + groundY, f.z); root.rotation.y = this.yaw;
-      this.snap = this.rag.snapshot(this, f);
-      this.rag = null; this.cur.set(f.state === 'getup' ? P.CROUCH : this.stance); this.feetHome(f, true);
+      const lie = this.rag.lying(); this.faceUp = lie.up;
+      this.yawOff = f.state === 'getup' ? wrap(lie.yaw - f.yaw) : 0;
+      this.snap = this.rag.snapshot(this, f, f.yaw + this.yawOff);
+      this.rag = null; this.cur.set(f.state === 'getup' ? (lie.up ? P.SIT : P.PRONE) : this.stance); this.vel.fill(0); this.feetHome(f, true);
     }
     // přechod mezi stavy: otočky srovnat na základní úhel
     if (f.state !== this.lastState || f.move !== this.lastMove || f.t < this.lastT) {
@@ -203,6 +229,7 @@ export class Animator {
     this.lastT = f.t;
     const turned = wrap(f.yaw - this.yaw);
     this.yaw = f.yaw;
+    if (Math.abs(turned) > 0.3) this.yawOff = wrap(this.yawOff - turned); // prudké otočení k soupeři: tělo se dotočí během pár snímků
     const tg = this.target(f, dt);
     const T = this.tgt;
     // náraz: hrudník a hlava odletí po směru rány a pružně se vrátí
@@ -211,59 +238,137 @@ export class Animator {
       this.hurtSeen = f.hurtN;
       if (f.flash > 0) {
         const lz = f.hx * Math.sin(f.yaw) + f.hz * Math.cos(f.yaw), lx = f.hx * Math.cos(f.yaw) - f.hz * Math.sin(f.yaw);
-        const p = (f.hurtPow + 0.25) * (f.hurtAt === 'head' ? 1 : -0.8);
-        S.vx += lz * p * 9; S.vz -= lx * p * 7; S.vy += (Math.random() - 0.5) * p * 14;
+        const pw = f.hurtPow + 0.3, tw = (Math.random() < 0.5 ? -1 : 1) * (0.6 + Math.random() * 0.6), A = this.part, head = f.hurtAt === 'head';
+        // zasažená část vystřelí první, zbytek těla se za ní zpozdí a dožene ji
+        A.head.v.x += lz * pw * (head ? 15 : -7); A.head.v.z -= lx * pw * (head ? 12 : 4); A.head.v.y += tw * pw * (head ? 13 : 3);
+        A.chest.v.x += lz * pw * (head ? 4.5 : f.hurtAt === 'legs' ? -3 : -8); A.chest.v.z -= lx * pw * 5; A.chest.v.y += tw * pw * (head ? 6 : 4);
+        A.hip.v.z += lz * pw * (head ? 0.5 : 1.5); A.hip.v.x += lx * pw * 1.1; A.hip.v.y -= pw * (head ? 0.25 : 0.7);
+        for (const [q, sg] of [[A.hL, 1], [A.hR, -1]] as const) { q.v.x += (-lx * 1.6 + sg * 0.9 * (0.6 + Math.random() * 0.7)) * pw; q.v.y += (head ? 0.9 : -0.8) * pw * (0.6 + Math.random() * 0.7); q.v.z += -lz * pw * (head ? 1.7 : 0.8); }
       }
     }
-    const steps = Math.max(1, Math.round(dt * 120)), h = dt / steps;
+    // náraz vlastní rány zpátky do ramene
+    if (f.state === 'attack' && f.landed && !this.landedSeen) { const mv = MOVES[f.move!] as Move, w = mv.heavy ? 1 : 0.55, A = this.part; A.chest.v.x -= 1.6 * w; A.head.v.x += 2 * w; if (mv.limb === 'handL') A.hL.v.z -= 2.4 * w; else if (mv.limb === 'handR' || mv.limb === 'weapon') A.hR.v.z -= 2.4 * w; else A.hip.v.z -= 0.9 * w; }
+    this.landedSeen = f.state === 'attack' && f.landed;
+    // zrychlení těla: hlava, hrudník a ruce zaostávají
+    if (dt > 1e-4) {
+      const cy = Math.cos(f.yaw), sy = Math.sin(f.yaw), vz = f.vx * sy + f.vz * cy, vx = f.vx * cy - f.vz * sy;
+      const dvx = clamp(vx - this.lvx, -2.5, 2.5), dvz = clamp(vz - this.lvz, -2.5, 2.5), A = this.part; this.lvx = vx; this.lvz = vz;
+      A.chest.v.x -= dvz * 0.5; A.chest.v.z += dvx * 0.45; A.head.v.x -= dvz * 0.7; A.head.v.z += dvx * 0.6;
+      for (const q of [A.hL, A.hR]) { q.v.x -= dvx * 0.2; q.v.z -= dvz * 0.24; }
+      const a = 1 - Math.exp(-9 * dt); this.ax += (dvx / dt - this.ax) * a; this.az += (dvz / dt - this.az) * a;
+    }
+    const steps = Math.max(1, Math.ceil(dt * 240)), h = dt / steps;
     for (let i = 0; i < steps; i++) {
       S.vx += (-S.px * 190 - S.vx * 15) * h; S.px += S.vx * h; S.vy += (-S.py * 170 - S.vy * 14) * h; S.py += S.vy * h; S.vz += (-S.pz * 190 - S.vz * 15) * h; S.pz += S.vz * h;
+      for (const q of Object.values(this.part)) q.step(h);
       S.vdip += (-S.dip * 260 - S.vdip * 22) * h; S.dip += S.vdip * h;
     }
     // náklon do pohybu
     const fx = Math.sin(f.yaw), fz = Math.cos(f.yaw), sc = f.state === 'idle' ? 1 : 0;
-    S.lean += ((f.vx * fx + f.vz * fz) * 0.035 * sc - S.lean) * Math.min(1, dt * 8);
-    S.leanS += ((f.vx * fz - f.vz * fx) * 0.03 * sc + turned * -0.6 * sc - S.leanS) * Math.min(1, dt * 8);
-    const cur = this.cur, k = 1 - Math.exp(-tg.k * dt), kh = 1 - Math.exp(-tg.k * 0.8 * dt), kt = 1 - Math.exp(-tg.k * 1.15 * dt);
-    for (let i = 0; i < C.N; i++) cur[i] += (T[i] - cur[i]) * (i < C.tr ? kt : i >= C.hd && i < C.L ? kh : k);
-    this.moveFeet(f, dt, tg.feet);
+    S.lean += (((f.vx * fx + f.vz * fz) * 0.026 + clamp(this.az, -14, 14) * 0.011) * sc - S.lean) * Math.min(1, dt * 8);
+    S.leanS += (((f.vx * fz - f.vz * fx) * 0.022 + clamp(this.ax, -14, 14) * 0.009) * sc + turned * -0.6 * sc - S.leanS) * Math.min(1, dt * 8);
+    // každá část pózy je pružina: rozjede se, lehce přejede a dosedne
+    const cur = this.cur, vel = this.vel, n2 = Math.max(1, Math.ceil(dt / 0.0035)), h2 = dt / n2;
+    for (let i = 0; i < C.N; i++) {
+      const hit = tg.k > 50 ? 0.82 : 1, w = tg.k * (i < C.tr ? 1.75 * hit : i < C.hd ? 1.7 * hit : i < C.L ? 1.35 : i < C.eL ? 1.75 : 1.8), z = i < C.tr ? 0.86 : i < C.L ? 0.74 : i < C.eL ? 0.76 : 1;
+      let x = cur[i], v = vel[i];
+      for (let s2 = 0; s2 < n2; s2++) { v += (w * w * (T[i] - x) - 2 * z * w * v) * h2; x += v * h2; }
+      cur[i] = x; vel[i] = v;
+    }
+    if (f.state === 'getup') this.yawOff *= Math.exp(-dt * (f.t < f.dur * 0.3 ? 1 : 9)); else this.yawOff *= Math.exp(-dt * 21);
+    this.moveFeet(f, dt, !tg.feet ? 0 : (f.state === 'attack' && Math.hypot(f.vx, f.vz) < 3.2 && f.y < 0.02) || f.state === 'grab' || f.state === 'throw' || f.state === 'taunt' ? 1 : 2);
+    this.pickLook(f, dt);
     root.position.set(f.x, f.y + groundY, f.z);
-    root.rotation.set(0, this.yaw, 0);
+    root.rotation.set(0, this.yaw + this.yawOff, 0);
     this.apply(f);
     if (this.snap) {
       this.snap.t += dt;
-      const q = smooth(clamp(this.snap.t / 0.42, 0, 1));
+      const q = smooth(clamp(this.snap.t / 0.34, 0, 1));
       if (q >= 1) this.snap = null; else {
         this.body.bones.forEach((b, i) => b.quaternion.slerpQuaternions(this.snap!.q[i], q1.copy(b.quaternion), q));
         this.body.bones[0].position.lerpVectors(this.snap.p, t1.copy(this.body.bones[0].position), q);
       }
     }
     void s;
+    this.face(f, dt, false); this.finish(dt);
+  }
+
+  /** Světové matice, volné části oblečení, ohnutí kloubů pro záhyby látky. */
+  private finish(dt: number) {
+    const bones = this.body.bones, U = this.body.U, w = this.prevW;
+    const root = this.body.root; root.updateMatrixWorld(true);
+    if (this.lastState === 'getup' || this.snap) { // při vstávání se nic nezaboří do země
+      let low = 0; for (const [i, r] of [[B.handL, 0.05], [B.handR, 0.05], [B.footL, 0.07], [B.footR, 0.07], [B.shinL, 0.07], [B.shinR, 0.07], [B.hips, 0.12]] as const) low = Math.max(low, r * this.body.scale - bones[i].matrixWorld.elements[13]);
+      if (low > 0) { root.position.y += Math.min(low, 0.4); root.updateMatrixWorld(true); }
+    }
+    this.body.soft.step(dt);
+    const ang = (i: number) => clamp((2 * Math.acos(Math.min(1, Math.abs(bones[i].quaternion.w)))) / 2.1, 0, 1);
+    U.uBend.value.set(ang(B.foreL), ang(B.foreR), ang(B.shinL), ang(B.shinR));
+    const q = bones[B.spine].quaternion, q4 = bones[B.chest].quaternion;
+    U.uWaist.value.set(clamp((q.x + q4.x) * 2.2, 0, 1), clamp((q.y + q4.y) * 2, -1, 1));
+    U.uSweat.value += (0.25 + this.exert * 0.75 - U.uSweat.value) * Math.min(1, dt * 0.8);
+    if (dt > 1e-4) { Ragdoll.sample(this.body, w); this.prevDt = dt; }
+  }
+  /** Mrkání, bolest, křik a výdech při úderu. */
+  private face(f: Fighter, dt: number, limp: boolean) {
+    this.blink -= dt; if (this.blink < -0.13) this.blink = 1.4 + Math.random() * 3.6;
+    const out = limp && (f.state === 'dead' || f.hp <= 0 || f.state === 'down'), hurt = f.state === 'hurt' || f.state === 'fly', atk = f.state === 'attack' && f.move ? (MOVES[f.move] as Move) : null;
+    const strike = atk ? atk.hits.some(([p, z]) => f.t > p - 5 && f.t < z + 7) : false;
+    const L = out ? 1 : hurt ? 0.8 : f.state === 'dizzy' ? 0.5 : strike ? 0.32 : this.blink < 0 ? 1 : 0.12 + this.exert * 0.12;
+    const Jw = out ? 0.3 : f.state === 'taunt' && !f.hero ? 1 : hurt ? 0.75 : strike ? (atk!.heavy ? 0.65 : 0.3) : 0.04 + Math.max(0, Math.sin(this.brPh)) * this.exert * 0.32;
+    this.lid += (L - this.lid) * Math.min(1, dt * 26); this.jaw += (Jw - this.jaw) * Math.min(1, dt * 20);
+    for (const l of this.body.lids) l.rotation.x = -0.42 + this.lid * 1.5;
+    for (const e of this.body.eyes) { e.rotation.y = clamp(this.lookY * 0.35, -0.4, 0.4); e.rotation.x = clamp(this.lookP * 0.3, -0.25, 0.25); }
+    this.body.bones[B.jaw].rotation.x = this.jaw * 0.34;
+  }
+  /** Oči a hlava sledují soupeře. */
+  private pickLook(f: Fighter, dt: number) {
+    let y = 0, p = 0;
+    if (this.look && f.state !== 'dizzy' && f.state !== 'getup') {
+      const dx = this.look.x - f.x, dz = this.look.z - f.z, d = Math.hypot(dx, dz);
+      y = wrap(Math.atan2(dx, dz) - f.yaw); if (Math.abs(y) > 2.1) y = 0; y = clamp(y, -1.15, 1.15);
+      p = clamp(Math.atan2(1.6 * this.body.scale - this.look.y, Math.max(0.5, d)), -0.5, 0.6);
+    }
+    const a = 1 - Math.exp(-dt * 9); this.lookY += (y - this.lookY) * a; this.lookP += (p - this.lookP) * a;
   }
 
   private home(f: Fighter, i: number, out: THREE.Vector3) {
     const o = i === 0 ? C.fL : C.fR, s = this.body.scale, st = f.state === 'idle' ? this.stance : this.tgt;
     const w = clamp(this.speed / 2.4, 0, 1) * 0.5;
     const x = (st[o] * (1 - w) + (i ? -0.1 : 0.1) * w) * s, z = st[o + 2] * (1 - w) * s;
-    const c = Math.cos(f.yaw), n = Math.sin(f.yaw);
+    const c = Math.cos((this.yaw + this.yawOff)), n = Math.sin((this.yaw + this.yawOff));
     return out.set(f.x + x * c + z * n, 0, f.z - x * n + z * c);
   }
-  private feetHome(f: Fighter, now: boolean) { for (const i of [0, 1]) { this.home(f, i, t1); const q = this.feet[i]; q.x = q.tx = t1.x; q.z = q.tz = t1.z; if (now) { q.y = 0.085 * this.body.scale; q.swing = false; q.yaw = f.yaw + this.stance[C.yL + i]; } } }
+  private feetHome(f: Fighter, now: boolean) { for (const i of [0, 1]) { this.home(f, i, t1); const q = this.feet[i]; q.x = q.tx = t1.x; q.z = q.tz = t1.z; if (now) { q.y = 0.085 * this.body.scale; q.swing = false; q.yaw = (this.yaw + this.yawOff) + this.stance[C.yL + i]; } } }
 
   /** Plánovač kroků: noha stojí na místě ve světě, dokud se od ní tělo nevzdálí; pak udělá krok. */
-  private moveFeet(f: Fighter, dt: number, driven: boolean) {
-    const s = this.body.scale, c = Math.cos(f.yaw), n = Math.sin(f.yaw), cur = this.cur;
-    if (driven) {
+  private moveFeet(f: Fighter, dt: number, mode: 0 | 1 | 2) { // 0 plánovač kroků, 1 póza s pevným došlapem, 2 přímo póza
+    const s = this.body.scale, c = Math.cos((this.yaw + this.yawOff)), n = Math.sin((this.yaw + this.yawOff)), cur = this.cur, T = this.tgt, g = this.gait;
+    const back = (i: number, q: Foot) => { const o = i === 0 ? C.fL : C.fR, dx = q.x - f.x, dz = q.z - f.z; cur[o] = (dx * c - dz * n) / s; cur[o + 2] = (dx * n + dz * c) / s; cur[o + 1] = q.y / s; cur[C.yL + i] = q.yaw - (this.yaw + this.yawOff) - Math.round((q.yaw - (this.yaw + this.yawOff) - cur[C.yL + i]) / (Math.PI * 2)) * Math.PI * 2; for (let k = 0; k < 3; k++) this.vel[o + k] = 0; };
+    const settle = (sway: number, roll: number, yaw: number, z: number, r = 9) => { const a = 1 - Math.exp(-dt * r); g.sway += (sway - g.sway) * a; g.roll += (roll - g.roll) * a; g.yaw += (yaw - g.yaw) * a; g.z += (z - g.z) * a; };
+    if (mode) {
+      settle(0, 0, 0, 0, 14);
       for (const i of [0, 1]) {
-        const o = i === 0 ? C.fL : C.fR, q = this.feet[i];
+        const o = i === 0 ? C.fL : C.fR, q = this.feet[i], other = this.feet[1 - i];
+        if (mode === 1 && T[o + 1] < 0.13 && q.y < 0.15 * s) { // stojná noha drží na místě, jinam se dostane jen krokem
+          const x = T[o] * s, z = T[o + 2] * s, wx = f.x + x * c + z * n, wz = f.z - x * n + z * c, e = Math.hypot(wx - q.x, wz - q.z), wy = (this.yaw + this.yawOff) + T[C.yL + i];
+          if (!q.swing && e > 0.075 * s && (!other.swing || e > 0.3)) { q.swing = true; q.t = 0; q.sx = q.x; q.sz = q.z; q.dur = clamp(0.07 + e * 0.13, 0.08, 0.17); }
+          if (q.swing) {
+            q.t = Math.min(1, q.t + dt / q.dur); const k = smooth(q.t);
+            q.x = q.sx + (wx - q.sx) * k; q.z = q.sz + (wz - q.sz) * k; q.y = (T[o + 1] + Math.sin(q.t * Math.PI) * Math.min(0.07, 0.02 + e * 0.12)) * s;
+            if (q.t >= 1) { q.swing = false; this.stepped(i, false); }
+          } else q.y += (T[o + 1] * s - q.y) * Math.min(1, dt * 24);
+          q.yaw += (wy - Math.round((wy - q.yaw) / (Math.PI * 2)) * Math.PI * 2 - q.yaw) * Math.min(1, dt * 20); // pata se dotočí na špičce
+          back(i, q); continue;
+        }
         const x = cur[o] * s, z = cur[o + 2] * s;
-        q.x = f.x + x * c + z * n; q.z = f.z - x * n + z * c; q.y = cur[o + 1] * s; q.yaw = f.yaw + cur[C.yL + i]; q.swing = false;
+        q.x = f.x + x * c + z * n; q.z = f.z - x * n + z * c; q.y = cur[o + 1] * s; q.yaw = (this.yaw + this.yawOff) + cur[C.yL + i]; q.swing = false;
       }
       return;
     }
     const sp = Math.hypot(f.vx, f.vz);
     const err = [0, 1].map((i) => { this.home(f, i, t1); const q = this.feet[i]; return Math.hypot(t1.x - q.x, t1.z - q.z); });
-    const yawErr = [0, 1].map((i) => Math.abs(wrap(f.yaw + this.stance[C.yL + i] - this.feet[i].yaw)));
+    const yawErr = [0, 1].map((i) => Math.abs(wrap((this.yaw + this.yawOff) + this.stance[C.yL + i] - this.feet[i].yaw)));
     for (const i of [0, 1]) {
       const q = this.feet[i], other = this.feet[1 - i];
       if (!q.swing) {
@@ -281,23 +386,31 @@ export class Animator {
         const e = smooth(clamp(q.t, 0, 1));
         q.x = q.sx + (q.tx - q.sx) * e; q.z = q.sz + (q.tz - q.sz) * e;
         q.y = (0.085 + Math.sin(clamp(q.t, 0, 1) * Math.PI) * (0.045 + sp * 0.022)) * s;
-        q.yaw += wrap(f.yaw + this.stance[C.yL + i] * (1 - Math.min(0.7, sp * 0.25)) - q.yaw) * Math.min(1, dt * 16);
+        q.yaw += wrap((this.yaw + this.yawOff) + this.stance[C.yL + i] * (1 - Math.min(0.7, sp * 0.25)) - q.yaw) * Math.min(1, dt * 16);
         if (q.t >= 1) { q.swing = false; q.y = 0.085 * s; this.stepped(i, false); }
       }
       // zpět do prostoru postavy
       const o = i === 0 ? C.fL : C.fR, dx = q.x - f.x, dz = q.z - f.z;
-      cur[o] = (dx * c - dz * n) / s; cur[o + 2] = (dx * n + dz * c) / s; cur[o + 1] = q.y / s; cur[C.yL + i] = wrap(q.yaw - f.yaw);
+      cur[o] = (dx * c - dz * n) / s; cur[o + 2] = (dx * n + dz * c) / s; cur[o + 1] = q.y / s; cur[C.yL + i] = wrap(q.yaw - (this.yaw + this.yawOff));
+      this.vel[o] = this.vel[o + 1] = this.vel[o + 2] = 0;
       const back = -(cur[o + 2]) * clamp(sp, 0, 1);
       cur[C.pL + i] = q.swing ? 0.35 - q.t * 0.55 : clamp((back - 0.2) * 2.2, 0, 0.8) + (sp < 0.4 ? this.stance[C.pL + i] : 0);
     }
+    // váha přechází nad stojnou nohu, pánev jde za krokem, ramena a ruce proti ní
+    const [l, r] = this.feet, mv = clamp(sp / 1.6, 0, 1), dz = cur[C.fL + 2] - cur[C.fR + 2] - (this.stance[C.fL + 2] - this.stance[C.fR + 2]) * (1 - mv * 0.5);
+    const up = l.swing && !r.swing ? 1 : r.swing && !l.swing ? -1 : 0;
+    settle(-up * 0.034, -up * 0.05 * (0.4 + mv * 0.6), clamp(-dz * 0.42, -0.3, 0.3) * mv, clamp(dz, -0.6, 0.6) * mv, 13);
   }
 
   /** Póza → kosti. */
   apply(f: Fighter) {
     const c = this.cur, S = this.sp, gq = this.gq, gp = this.gp, bones = this.body.bones, J = this.body.joints;
-    const hipY = c[1] + S.dip * 0.5;
-    gp[0].set(c[0], hipY, c[2]);
-    gq[0].setFromEuler(e1.set(c[3] + S.lean * 0.6 + S.px * 0.25, c[4], c[5] - S.leanS * 0.5 + S.pz * 0.25));
+    const G = this.gait, A = this.part;
+    const hipY = c[1] + S.dip * 0.5 + clamp(A.hip.p.y, -0.12, 0.05) - Math.abs(G.z) * 0.035;
+    gp[0].set(c[0] + G.sway + clamp(A.hip.p.x, -0.12, 0.12), hipY, c[2] + clamp(A.hip.p.z, -0.16, 0.12));
+    gq[0].setFromEuler(e1.set(c[3] + S.lean * 0.6 + S.px * 0.25, c[4] + G.yaw, c[5] - S.leanS * 0.5 + S.pz * 0.25 + G.roll));
+    // na dálku se tělo za ranou natáhne
+    const am = this.aim; if (am && am.w > 0) { const d = Math.hypot(am.p.x - f.x, am.p.z - f.z) / this.body.scale; gp[0].z += clamp(d - (am.limb.startsWith('foot') ? 1.12 : 0.93), 0, 0.24) * am.w; }
     // když noha nedosáhne, pánev klesne
     let drop = 0;
     for (const i of [0, 1]) {
@@ -309,24 +422,30 @@ export class Animator {
     }
     gp[0].y -= Math.min(drop, 0.35);
     // páteř: ohyb rozdělený mezi bedra a hrudník
-    const tx = c[6] + S.lean * 0.6 + S.px, ty = c[7] + S.py * 0.7, tz = c[8] - S.leanS * 0.6 + S.pz;
+    const cp = A.chest.p, tx = c[6] + S.lean * 0.6 + clamp(cp.x, -0.65, 0.75), ty = c[7] + clamp(cp.y, -0.6, 0.6) - G.yaw * 1.7, tz = c[8] - S.leanS * 0.6 + clamp(cp.z, -0.5, 0.5) - G.roll * 1.5;
     q1.setFromEuler(e1.set(tx * 0.5, ty * 0.5, tz * 0.5));
     gq[1].copy(gq[0]).multiply(q1); gq[2].copy(gq[1]).multiply(q1);
     const child = (i: number, p: number) => gp[i].set(J[i][0] - J[p][0], J[i][1] - J[p][1], J[i][2] - J[p][2]).applyQuaternion(gq[p]).add(gp[p]);
     child(1, 0); child(2, 1); child(3, 2);
     // hlava se dívá dopředu bez ohledu na natočení trupu
-    const look = clamp(wrap(-(c[4] + ty)), -1.25, 1.25);
-    const pitch = -(c[3] + tx) * 0.72 + c[9] + S.px * 0.6, roll = -(c[5] + tz) * 0.6 + c[11] + S.pz * 0.5;
-    q1.setFromEuler(e1.set(pitch * 0.45, look * 0.4, roll * 0.4)); gq[3].copy(gq[2]).multiply(q1);
+    const look = clamp(wrap(this.lookY - (c[4] + G.yaw + ty)), -1.3, 1.3), hs = A.head.p;
+    const pitch = -(c[3] + tx) * 0.72 + c[9] + this.lookP * 0.6 + clamp(hs.x, -0.7, 0.6), roll = -(c[5] + tz) * 0.6 + c[11] + clamp(hs.z, -0.6, 0.6), hy = clamp(hs.y, -0.8, 0.8);
+    q1.setFromEuler(e1.set(pitch * 0.45, look * 0.4 + hy * 0.4, roll * 0.4)); gq[3].copy(gq[2]).multiply(q1);
     child(4, 3);
-    q1.setFromEuler(e1.set(pitch * 0.55, look * 0.6, roll * 0.6)); gq[4].copy(gq[3]).multiply(q1);
+    q1.setFromEuler(e1.set(pitch * 0.55, look * 0.6 + hy * 0.6, roll * 0.6)); gq[4].copy(gq[3]).multiply(q1);
     // ruce: cíl vůči hrudníku
-    q2.setFromEuler(e1.set(c[6] + S.lean * 0.6 + S.px, ty, tz)); q3.copy(gq[0]).multiply(q2);
+    q2.setFromEuler(e1.set(tx, ty, tz)); q3.copy(gq[0]).multiply(q2);
     t2.set(P.CHEST[0], P.CHEST[1], P.CHEST[2]).applyQuaternion(gq[0]).add(gp[0]);
     for (const i of [0, 1]) {
       const o = i ? C.R : C.L, po = i ? C.eR : C.eL, sh = i ? B.armR : B.armL;
       child(sh, 2);
-      t1.set(c[o], c[o + 1], c[o + 2]).applyQuaternion(q3).add(t2);
+      const hs2 = i ? A.hR.p : A.hL.p, arm = -G.z * 0.34 * (i ? -1 : 1);
+      t1.set(c[o] + clamp(hs2.x, -0.3, 0.3), c[o + 1] + clamp(hs2.y, -0.25, 0.3), c[o + 2] + clamp(hs2.z, -0.35, 0.3) + arm).applyQuaternion(q3).add(t2);
+      this.pull(f, i ? 'handR' : 'handL', t1);
+      // lopatka: rameno jde za rukou nahoru a dopředu
+      t3.copy(t1).sub(gp[sh]).applyQuaternion(q1.copy(gq[2]).invert()); const dl = t3.length() || 1, far = clamp((dl - 0.25) / 0.3, 0, 1);
+      const o2 = this.shOff[i].set((i ? 1 : -1) * 0.018 * Math.max(0, t3.z / dl) * far, 0.034 * clamp(t3.y / dl + 0.15, -0.3, 1) * far, 0.05 * clamp(t3.z / dl, -0.5, 1) * far);
+      gp[sh].add(t3.copy(o2).applyQuaternion(gq[2])); bones[sh].position.set(J[sh][0] - J[2][0] + o2.x, J[sh][1] - J[2][1] + o2.y, J[sh][2] - J[2][2] + o2.z);
       t3.set(c[po], c[po + 1], c[po + 2]).applyQuaternion(gq[2]);
       this.ik(sh, t1, t3, UPPER, FORE, i ? REST.armR : REST.armL);
       gq[sh + 2].copy(gq[sh + 1]);
@@ -335,7 +454,11 @@ export class Animator {
     for (const i of [0, 1]) {
       const o = i ? C.fR : C.fL, th = i ? B.thighR : B.thighL;
       child(th, 0);
-      t1.set(c[o], c[o + 1], c[o + 2]);
+      // zvednutá pata: noha se opírá o špičku, kotník jde nahoru
+      const pt = c[C.pL + i], onG = clamp((0.2 - c[o + 1]) / 0.1, 0, 1), sy = c[C.yL + i];
+      t1.set(c[o], c[o + 1] + (pt > 0 ? Math.sin(pt) * 0.125 - (1 - Math.cos(pt)) * 0.06 : -Math.sin(pt) * 0.05) * onG, c[o + 2]);
+      this.pull(f, i ? 'footR' : 'footL', t1);
+      if (pt > 0) { const bk = (1 - Math.cos(pt)) * 0.12 * onG; t1.x += Math.sin(sy) * bk; t1.z += Math.cos(sy) * bk; }
       const ky = (c[4] * 0.55 + c[C.yL + i] * 0.45) + c[C.kL + i];
       t3.set(Math.sin(ky), 0.25, Math.cos(ky));
       if (c[o + 1] > 0.5) t3.set(c[C.kL + i], 0.5, 1).applyQuaternion(gq[0]);
@@ -350,6 +473,14 @@ export class Animator {
     const PAR = Animator.PAR;
     for (let i = 1; i < 17; i++) bones[i].quaternion.copy(q1.copy(gq[PAR[i]]).invert()).multiply(gq[i]);
     void f;
+  }
+  shOff = [V(), V()];
+  /** Přitáhne letící končetinu k místu zásahu, ať rána opravdu dosedne. */
+  private pull(f: Fighter, limb: Aim['limb'], t: THREE.Vector3) {
+    const a = this.aim; if (!a || a.limb !== limb || a.w <= 0) return;
+    const s = this.body.scale, dx = a.p.x - f.x, dz = a.p.z - f.z, c = Math.cos(this.yaw + this.yawOff), n = Math.sin(this.yaw + this.yawOff);
+    V1.set((dx * c - dz * n) / s, (a.p.y - f.y) / s, (dx * n + dz * c) / s).sub(t);
+    if (V1.length() > 0.5) V1.setLength(0.5); t.addScaledVector(V1, a.w);
   }
   static PAR = [-1, 0, 1, 2, 3, 2, 5, 6, 2, 8, 9, 0, 11, 12, 0, 14, 15];
 

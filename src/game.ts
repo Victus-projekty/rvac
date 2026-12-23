@@ -593,7 +593,7 @@ function stepBody(g: Game, f: Fighter) {
   f.x += f.vx * DT; f.z += f.vz * DT;
   if (f.z < ZMIN || f.z > ZMAX) { f.z = clamp(f.z, ZMIN, ZMAX); if (f.state === 'fly') f.vz *= -0.4; else f.vz = 0; }
   const lim = f.hero ? 0.35 : f.mode === 'enter' && f.state !== 'fly' ? -9 : 0.2;
-  if (g.waveActive || f.hero) {
+  if ((g.waveActive && (f.hp > 0 || f.state === 'fly')) || f.hero) { // poražený zůstane ležet, kde padl
     const a = Math.max(0.4, g.cam - HALF + lim), b = Math.min(g.stage.length + (g.phase === 'clear' ? 9 : -0.4), g.cam + HALF - lim);
     if (f.x < a || f.x > b) { f.x = clamp(f.x, a, b); if (f.state === 'fly') { if (Math.abs(f.vx) > 4) ev(g, 'wall', f, 1, f.vx, 0, f.id, 1); f.vx *= -0.35; } else f.vx = 0; }
   }

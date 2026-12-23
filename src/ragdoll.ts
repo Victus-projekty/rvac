@@ -7,6 +7,7 @@ import { REST, basisQuat, type Animator } from './anim.ts';
 // 0 pánev, 1 krk, 2 hlava, 3/4 ramena, 5/6 lokty, 7/8 zápěstí, 9/10 kyčle, 11/12 kolena, 13/14 kotníky
 const BONE = [B.hips, B.neck, B.head, B.armL, B.armR, B.foreL, B.foreR, B.handL, B.handR, B.thighL, B.thighR, B.shinL, B.shinR, B.footL, B.footR];
 const RAD = [0.12, 0.09, 0.105, 0.08, 0.08, 0.05, 0.05, 0.045, 0.045, 0.1, 0.1, 0.065, 0.065, 0.06, 0.06];
+const CORE = [0, 1, 2, 9, 10, 11, 12];
 const INVM = [0.5, 0.7, 0.9, 0.7, 0.7, 1.4, 1.4, 1.8, 1.8, 0.6, 0.6, 1.1, 1.1, 1.4, 1.4];
 const N = 15;
 const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), v3 = new THREE.Vector3(), v4 = new THREE.Vector3(), v5 = new THREE.Vector3(), v6 = new THREE.Vector3();
@@ -22,7 +23,13 @@ export class Ragdoll {
   gq: THREE.Quaternion[] = Array.from({ length: 17 }, () => new THREE.Quaternion());
   s: number;
 
-  constructor(an: Animator, f: Fighter) {
+  static all = new Set<Ragdoll>();
+  static walkers: { x: number; z: number; r: number }[] = []; // stojící postavy, o které se těla zastaví
+  /** Světové polohy kloubů postavy v pořadí bodů. */
+  static sample(body: Body, out: Float32Array) {
+    for (let i = 0; i < N; i++) { const e = body.bones[BONE[i]].matrixWorld.elements; const k = i === 2 ? 0.11 : 0; out[i * 3] = e[12] + e[4] * k; out[i * 3 + 1] = e[13] + e[5] * k; out[i * 3 + 2] = e[14] + e[6] * k; }
+  }
+  constructor(an: Animator, f: Fighter, prev?: Float32Array, prevDt = 0) {
     const body = an.body, s = (this.s = body.scale);
     body.root.position.set(f.x, f.y, f.z); body.root.rotation.set(0, an.yaw, 0);
     body.root.updateMatrixWorld(true);
@@ -31,7 +38,7 @@ export class Ragdoll {
       if (i === 2) { v2.set(0, 0.11, 0.01).applyMatrix4(body.bones[B.head].matrixWorld); v1.copy(v2); }
       this.p[i * 3] = v1.x; this.p[i * 3 + 1] = Math.max(v1.y, RAD[i] * s); this.p[i * 3 + 2] = v1.z;
     }
-    const J = body.joints;
+    const J = body.joints; Ragdoll.all.add(this);
     const L = (a: number, b: number, k = 1, kind = 0, len?: number) => {
       const A = J[BONE[a]], C = J[BONE[b]];
       const ay = a === 2 ? A[1] + 0.11 : A[1], by = b === 2 ? C[1] + 0.11 : C[1];
@@ -39,7 +46,7 @@ export class Ragdoll {
     };
     L(0, 9); L(0, 10); L(9, 10); L(1, 3); L(1, 4); L(3, 4); // pánev, ramena
     L(0, 1, 0.8); L(9, 3, 0.35); L(10, 4, 0.35); L(9, 4, 0.35); L(10, 3, 0.35); L(9, 1, 0.5); L(10, 1, 0.5); L(0, 3, 0.5); L(0, 4, 0.5);
-    L(1, 2); L(2, 3, 0.35); L(2, 4, 0.35); L(2, 0, 0.12);
+    L(1, 2); L(2, 3, 0.35); L(2, 4, 0.35); L(2, 0, 0.12); L(2, 0, 1, 1, 0.6);
     L(3, 5); L(5, 7); L(4, 6); L(6, 8); L(9, 11); L(11, 13); L(10, 12); L(12, 14);
     // meze ohybu a dotyku
     L(3, 7, 1, 1, 0.24); L(4, 8, 1, 1, 0.24); L(9, 13, 1, 1, 0.36); L(10, 14, 1, 1, 0.36); L(11, 12, 1, 1, 0.17); L(13, 14, 1, 1, 0.13);
@@ -47,13 +54,16 @@ export class Ragdoll {
     // počáteční rychlosti: let + rotace podle místa zásahu
     const pw = 0.6 + f.hurtPow, dt = 1 / 60;
     const dl = Math.hypot(f.vx, f.vz) || 1, dx = f.vx / dl, dz = f.vz / dl;
-    const spin = (f.hurtAt === 'legs' ? -3.6 : f.hurtAt === 'head' ? 3.4 : 1.6) * pw * (f.vy > 5 ? 0.9 : 1), cy = this.p[1];
+    const spin = (f.hurtAt === 'legs' ? -1.7 : f.hurtAt === 'head' ? 0.9 : 0.2) * pw * (f.vy > 5 ? 0.9 : 1), cy = this.p[1];
     const tw = (Math.random() - 0.5) * 5 * pw;
     for (let i = 0; i < N; i++) {
       const h = this.p[i * 3 + 1] - cy, rx = this.p[i * 3] - f.x, rz = this.p[i * 3 + 2] - f.z;
       const j = 0.25 * pw;
       const vx = f.vx + dx * spin * h + tw * rz + (Math.random() - 0.5) * j * 4, vy = f.vy * 1 - (rx * dx + rz * dz) * spin + (Math.random() - 0.5) * j * 2, vz = f.vz + dz * spin * h - tw * rx + (Math.random() - 0.5) * j * 4;
-      this.o[i * 3] = this.p[i * 3] - vx * dt; this.o[i * 3 + 1] = this.p[i * 3 + 1] - vy * dt; this.o[i * 3 + 2] = this.p[i * 3 + 2] - vz * dt;
+      // místo zásahu vyletí první, vzdálené končetiny se zpozdí a tělo je teprve strhne; k tomu rozběh z animace
+      const hit = f.hurtAt === 'head' ? (i === 2 ? 1.5 : i === 1 || i === 3 || i === 4 ? 1.15 : i >= 11 ? 0.45 : i >= 5 && i <= 8 ? 0.6 : 0.9) : f.hurtAt === 'legs' ? (i >= 13 ? 1.7 : i >= 11 ? 1.4 : i === 2 ? 0.45 : 0.85) : i === 0 || i === 1 || i === 9 || i === 10 ? 1.2 : i === 2 ? 0.6 : i >= 13 || i === 7 || i === 8 ? 0.4 : 0.75;
+      const mx = (k: number) => (prev && prevDt > 1e-4 ? Math.max(-6, Math.min(6, (this.p[i * 3 + k] - prev[i * 3 + k]) / prevDt)) * 0.35 : 0);
+      this.o[i * 3] = this.p[i * 3] - (vx * hit + mx(0)) * dt; this.o[i * 3 + 1] = this.p[i * 3 + 1] - (vy * (0.6 + hit * 0.4) + mx(1)) * dt; this.o[i * 3 + 2] = this.p[i * 3 + 2] - (vz * hit + mx(2)) * dt;
     }
   }
 
@@ -89,6 +99,7 @@ export class Ragdoll {
         p[A] += dx * c * wa; p[A + 1] += dy * c * wa; p[A + 2] += dz * c * wa; p[Bb] -= dx * c * wb; p[Bb + 1] -= dy * c * wb; p[Bb + 2] -= dz * c * wb;
       }
       if (it % 4 === 1) this.joints();
+      if (it % 7 === 3) this.bodies(f);
       for (let i = 0; i < N; i++) {
         const a = i * 3, r = RAD[i] * s;
         if (p[a + 1] < r) {
@@ -103,10 +114,38 @@ export class Ragdoll {
       }
     }
   }
+  /** Těla se o sebe opřou a stojící je nohama odstrčí. */
+  private bodies(f: Fighter) {
+    const p = this.p, s = this.s;
+    if (this.settle > 0 || f.t > 14) for (const w of Ragdoll.walkers) for (let i = 0; i < N; i++) {
+      const a = i * 3, dx = p[a] - w.x, dz = p[a + 2] - w.z, d = Math.hypot(dx, dz), m = w.r + RAD[i] * s;
+      if (d < m && p[a + 1] < 1.3) { const c = ((m - d) / (d || 1)) * 0.35; p[a] += dx * c; p[a + 2] += dz * c; }
+    }
+    for (const r of Ragdoll.all) {
+      if (r === this || Math.abs(r.p[0] - p[0]) > 2 || Math.abs(r.p[2] - p[2]) > 2) continue;
+      for (const i of CORE) for (const j of CORE) {
+        const a = i * 3, b = j * 3, dx = p[a] - r.p[b], dy = p[a + 1] - r.p[b + 1], dz = p[a + 2] - r.p[b + 2], d = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1e-4, m = (RAD[i] * s + RAD[j] * r.s) * 0.95;
+        if (d < m) { const c = ((m - d) / d) * 0.5; p[a] += dx * c; p[a + 1] += dy * c + 0.0005; p[a + 2] += dz * c; }
+      }
+    }
+  }
+  /** Jak tělo leží: na zádech nebo na břiše a kam by z té polohy vstalo čelem. */
+  lying(): { up: boolean; yaw: number } {
+    this.frame(9, 10, 0, 1, v6, v5); const up = v6.y > 0, sg = up ? -1 : 1;
+    return { up, yaw: Math.atan2(v5.x * sg, v5.z * sg) };
+  }
   private get(i: number, out: THREE.Vector3) { return out.set(this.p[i * 3], this.p[i * 3 + 1], this.p[i * 3 + 2]); }
   /** Kolena a lokty se nesmí ohnout na druhou stranu. */
   private joints() {
     this.frame(9, 10, 0, 1, v6, v5); // v6 = dopředu
+    // stehno se neohne daleko dozadu ani do strany
+    for (const [h, k, sd] of [[9, 11, 1], [10, 12, -1]] as const) {
+      this.get(h, v1); this.get(k, v2); v3.subVectors(v2, v1); const back = v3.dot(v6) + 0.13 * this.s;
+      v4.crossVectors(v5, v6).multiplyScalar(sd); const side = v3.dot(v4) - 0.27 * this.s, inn = v3.dot(v4) + 0.1 * this.s;
+      if (back < 0) for (let c = 0; c < 3; c++) this.p[k * 3 + c] -= v6.getComponent(c) * back * 0.6;
+      if (side > 0) for (let c = 0; c < 3; c++) this.p[k * 3 + c] -= v4.getComponent(c) * side * 0.6;
+      if (inn < 0) for (let c = 0; c < 3; c++) this.p[k * 3 + c] -= v4.getComponent(c) * inn * 0.6;
+    }
     for (const [a, m, c, sg] of [[9, 11, 13, 1], [10, 12, 14, 1], [3, 5, 7, -1], [4, 6, 8, -1]] as const) {
       this.get(a, v1); this.get(m, v2); this.get(c, v3);
       v4.copy(v1).add(v3).multiplyScalar(0.5);
@@ -176,10 +215,11 @@ export class Ragdoll {
     body.bones[0].quaternion.copy(qi).multiply(g[0]);
     for (let i = 1; i < 17; i++) body.bones[i].quaternion.copy(q.copy(g[PAR[i]]).invert()).multiply(g[i]);
   }
-  snapshot(an: Animator, f: Fighter) {
+  snapshot(an: Animator, f: Fighter, yaw = f.yaw) {
+    Ragdoll.all.delete(this);
     this.solve();
     an.body.root.position.set(f.x, 0, f.z);
-    this.local(an.body, f.yaw);
+    this.local(an.body, yaw);
     return { q: an.body.bones.map((b) => b.quaternion.clone()), p: an.body.bones[0].position.clone(), t: 0 };
   }
 }

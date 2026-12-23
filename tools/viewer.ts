@@ -6,16 +6,17 @@ import { LOOKS } from '../src/looks.ts';
 const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
 r.shadowMap.enabled = true; r.toneMapping = THREE.ACESFilmicToneMapping;
 document.body.append(r.domElement);
+const errs: string[] = []; r.debug.onShaderError = (gl, p, vs, fs) => { errs.push(((gl.getShaderInfoLog(vs) ?? '') + (gl.getShaderInfoLog(fs) ?? '') + (gl.getProgramInfoLog(p) ?? '')).slice(0, 900)); };
 const sc = new THREE.Scene(); sc.background = new THREE.Color('#3a3f4a');
 sc.environment = new THREE.PMREMGenerator(r).fromScene(new RoomEnvironment(), 0.04).texture; sc.environmentIntensity = 0.45;
 const key = new THREE.DirectionalLight('#ffe2bd', 3); key.position.set(3, 4, 4); key.castShadow = true; key.shadow.mapSize.set(2048, 2048); sc.add(key);
 const rim = new THREE.DirectionalLight('#6fb4ff', 3); rim.position.set(-3, 3, -4); sc.add(rim);
 const fl = new THREE.Mesh(new THREE.PlaneGeometry(20, 20).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#555a64' })); fl.receiveShadow = true; sc.add(fl);
 const cam = new THREE.PerspectiveCamera(30, 1, 0.05, 50);
-const V = { sc, r, cam, THREE, bodies: {} as Record<string, ReturnType<typeof makeBody>>, ms: {} as Record<string, number>,
+const V = { errs, sc, r, cam, THREE, bodies: {} as Record<string, ReturnType<typeof makeBody>>, ms: {} as Record<string, number>,
   show(keys: string[], yaw = 0.5, gap = 0.95) {
     Object.values(V.bodies).forEach((b) => sc.remove(b.root)); V.bodies = {};
-    keys.forEach((k, i) => { const t = performance.now(); const b = makeBody(buildKit(k, LOOKS[k])); V.ms[k] = Math.round(performance.now() - t); b.root.position.x = (i - (keys.length - 1) / 2) * gap; b.root.rotation.y = yaw; sc.add(b.root); V.bodies[k] = b; });
+    keys.forEach((k, i) => { const t = performance.now(); const b = makeBody(buildKit(k, LOOKS[k])); V.ms[k] = Math.round(performance.now() - t); b.root.position.x = (i - (keys.length - 1) / 2) * gap; b.root.rotation.y = yaw; sc.add(b.root); b.root.updateMatrixWorld(true); b.soft.step(0); V.bodies[k] = b; });
     return V.ms;
   },
   look(x: number, y: number, z: number, ty = y, tx = x) { cam.position.set(x, y, z); cam.lookAt(tx, ty, 0); V.draw(); },

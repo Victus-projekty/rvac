@@ -27,12 +27,13 @@ npm run sim      # robot odehraje všechny čtvrti a ověří, že jdou dohrát
 npm run build    # typy + sestavení do dist/
 ```
 
-`/viewer.html` na vývojovém serveru ukazuje postavy a animace samostatně. `?shot` v adrese dovolí snímky obrazovky.
+`/viewer.html` na vývojovém serveru ukazuje postavy a animace samostatně. `tools/motion.ts` nechá robota odehrát čtvrť a měří chyby v pohybu postav. `?shot` v adrese dovolí snímky obrazovky.
 
 ## Jak je to postavené
 
 - `game.ts`, `moves.ts`, `stages.ts`: pravidla, 60 kroků za sekundu, bez závislosti na prohlížeči.
-- `sdf.ts`, `looks.ts`, `body.ts`: modely postav z hladce spojených tvarů, kosti, látky a kůže.
+- `sdf.ts`, `looks.ts`, `body.ts`: modely postav z hladce spojených tvarů, kosti.
+- `mat.ts`, `locks.ts`, `soft.ts`: látky, záhyby, švy a kůže; vlasy a vousy; vlající kabát, zástěra a culík.
 - `poses.ts`, `anim.ts`, `ragdoll.ts`: pózy, plynulé přechody, chůze s chodidly na zemi, fyzikální pády.
 - `world.ts`, `textures.ts`, `models.ts`: čtvrti, povrchy, předměty.
 - `physics.ts`: krabice, trosky a skútry přes Rapier. Na výsledek souboje nemají vliv.

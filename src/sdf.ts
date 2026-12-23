@@ -84,14 +84,23 @@ export function polygonize(prims: Prim[], cell: number, soft: number, aoField: P
     }
   }
   const nx = Math.ceil((hi[0] - lo[0]) / cell) + 1, ny = Math.ceil((hi[1] - lo[1]) / cell) + 1, nz = Math.ceil((hi[2] - lo[2]) / cell) + 1;
-  const F = (x: number, y: number, z: number) => field(prims, x, y, z) + (disp ? disp(x, y, z) : 0);
+  const near = (list: Prim[], x: number, y: number, z: number, R: number): Prim[] => { // tvary, které v okruhu R mohou ovlivnit povrch
+    const e = list.map((q) => primDist(q, x, y, z)); let c = 10; list.forEach((q, i) => { if (q.op > 0 && e[i] < c) c = e[i]; });
+    return list.filter((q, i) => Math.min(q.s[0], q.s[1], q.s[2]) < 0.6 || Math.max(q.s[0], q.s[1], q.s[2]) > 1.7 || (q.op > 0 ? e[i] < c + 2.6 * R + q.k + 0.02 : e[i] < 2.6 * R + q.k + 0.02 + Math.abs(c)));
+  };
   const g = new Float32Array(nx * ny * nz);
   const at = (i: number, j: number, k: number) => i + nx * (j + ny * k);
   // hrubý průchod: prázdné kusy prostoru se přeskočí
-  const B = 4;
+  const B = 4, blocks = new Map<number, Prim[]>(), aoB = new Map<number, Prim[]>();
+  const bk = (i: number, j: number, k: number) => (i >> 2) + 4096 * ((j >> 2) + 4096 * (k >> 2));
+  const own: number[] = [];
   for (let k0 = 0; k0 < nz; k0 += B) for (let j0 = 0; j0 < ny; j0 += B) for (let i0 = 0; i0 < nx; i0 += B) {
-    const c = F(lo[0] + (i0 + B / 2) * cell, lo[1] + (j0 + B / 2) * cell, lo[2] + (k0 + B / 2) * cell);
+    const mx = lo[0] + (i0 + B / 2) * cell, my = lo[1] + (j0 + B / 2) * cell, mz = lo[2] + (k0 + B / 2) * cell;
+    const c = field(prims, mx, my, mz) + (disp ? disp(mx, my, mz) : 0);
     const far = Math.abs(c) > cell * B * 1.9 + 0.01;
+    const L = far ? prims : near(prims, mx, my, mz, cell * B);
+    if (!far) blocks.set(bk(i0, j0, k0), L);
+    const F = (x: number, y: number, z: number) => field(L, x, y, z) + (disp ? disp(x, y, z) : 0);
     for (let k = k0; k < Math.min(nz, k0 + B); k++) for (let j = j0; j < Math.min(ny, j0 + B); j++) for (let i = i0; i < Math.min(nx, i0 + B); i++) {
       g[at(i, j, k)] = far ? c : F(lo[0] + i * cell, lo[1] + j * cell, lo[2] + k * cell);
     }
@@ -117,7 +126,7 @@ export function polygonize(prims: Prim[], cell: number, soft: number, aoField: P
       sz += (p >> 2) + ((q >> 2) - (p >> 2)) * t;
       n++;
     }
-    vid[at(i, j, k)] = pos.length / 3;
+    vid[at(i, j, k)] = pos.length / 3; own.push(bk(i, j, k));
     pos.push(lo[0] + (i + sx / n) * cell, lo[1] + (j + sy / n) * cell, lo[2] + (k + sz / n) * cell);
   }
   const quad = (a: number, b: number, c: number, d: number, flip: boolean) => {
@@ -137,16 +146,19 @@ export function polygonize(prims: Prim[], cell: number, soft: number, aoField: P
   const bones = new Map<number, number>();
   for (let i = 0; i < N; i++) {
     const x = P[i * 3], y = P[i * 3 + 1], z = P[i * 3 + 2];
+    const L = blocks.get(own[i]) ?? prims;
+    const F = (a: number, b: number, c: number) => field(L, a, b, c) + (disp ? disp(a, b, c) : 0);
+    let A = aoB.get(own[i]); if (!A) { A = aoField.filter((q) => primDist(q, x, y, z) < 0.2 + cell * B * 2); aoB.set(own[i], A); }
     let gx = F(x + e, y, z) - F(x - e, y, z), gy = F(x, y + e, z) - F(x, y - e, z), gz = F(x, y, z + e) - F(x, y, z - e);
     const l = Math.hypot(gx, gy, gz) || 1;
     gx /= l; gy /= l; gz /= l;
     nor[i * 3] = gx; nor[i * 3 + 1] = gy; nor[i * 3 + 2] = gz;
     let o = 1;
-    for (const h of [0.025, 0.06, 0.12]) o -= Math.max(0, h - field(aoField, x + gx * h, y + gy * h, z + gz * h)) / h * 0.3;
+    for (const h of [0.025, 0.06, 0.12]) o -= Math.max(0, h - field(A, x + gx * h, y + gy * h, z + gz * h)) / h * 0.3;
     ao[i] = Math.max(0.25, Math.min(1, o));
     bones.clear();
     let best = 9;
-    for (const q of prims) {
+    for (const q of L) {
       if (q.op < 0) continue;
       const d = primDist(q, x, y, z);
       if (d < (bones.get(q.b) ?? 9)) bones.set(q.b, d);
