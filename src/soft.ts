@@ -7,7 +7,11 @@ export interface ChainDef { id: string; parent: number; pts: V3[]; stiff: number
 interface Chain { d: ChainDef; bones: THREE.Bone[]; rest: THREE.Vector3[]; dir: THREE.Vector3[]; len: number[]; p: THREE.Vector3[]; v: THREE.Vector3[] }
 const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), n = new THREE.Vector3(), o = new THREE.Vector3(), q = new THREE.Quaternion(), qp = new THREE.Quaternion(), qw = new THREE.Quaternion();
 
+const LAG = [1, 6, 9, 12, 15]; // trup, předloktí, holeně
 export class Soft {
+  /** O kolik se látka na trupu, rukávech a nohavicích opozdí za tělem (ve světě). */
+  lag = LAG.map(() => new THREE.Vector3());
+  private lp = LAG.map(() => new THREE.Vector3()); private lv = LAG.map(() => new THREE.Vector3());
   chains: Chain[]; fresh = true;
   belly = { p: new THREE.Vector3(), v: new THREE.Vector3(), rest: new THREE.Vector3() };
   constructor(private root: THREE.Object3D, private bones: THREE.Bone[], defs: ChainDef[], cb: THREE.Bone[][], J: V3[], private s: number) {
@@ -53,6 +57,12 @@ export class Soft {
       }
       ch.bones[0].updateMatrixWorld(true);
     }
+    LAG.forEach((bi, i) => { // těžká látka: pružina za kloubem
+      a.setFromMatrixPosition(bones[bi].matrixWorld); if (i) a.lerp(b.setFromMatrixPosition(bones[bi + 1].matrixWorld), 0.45);
+      const p = this.lp[i], v = this.lv[i], from = b.copy(this.lt[i]); if (from.distanceTo(a) > 0.7) { p.copy(a); v.set(0, 0, 0); from.copy(a); } this.lt[i].copy(a);
+      for (let k = 0; k < N; k++) { c.lerpVectors(from, a, (k + 1) / N); n.subVectors(c, p); v.addScaledVector(n, 520 * h).multiplyScalar(Math.exp(-13 * h)); p.addScaledVector(v, h); }
+      this.lag[i].subVectors(p, a); const L = this.lag[i].length(), M = 0.05 * s; if (L > 1e-5) this.lag[i].multiplyScalar((M * Math.tanh(L / M)) / L);
+    });
     // břicho pruží za tělem
     const B = this.belly; bones[1].getWorldQuaternion(qp);
     c.copy(B.rest).applyMatrix4(bones[1].matrixWorld);
@@ -61,7 +71,7 @@ export class Soft {
     a.subVectors(B.p, c); if (a.length() > 0.045 * s) { a.setLength(0.045 * s); B.p.copy(c).add(a); }
     bones[18].position.copy(B.rest).add(a.applyQuaternion(qp.invert()).divideScalar(s)); bones[18].updateMatrixWorld(true);
   }
-  last = new THREE.Vector3();
+  last = new THREE.Vector3(); private lt = LAG.map(() => new THREE.Vector3(1e3, 0, 0));
   reset() {
     this.fresh = false;
     for (const ch of this.chains) ch.p.forEach((p, i) => { p.copy(ch.rest[i]).applyMatrix4(this.bones[ch.d.parent].matrixWorld); ch.v[i].set(0, 0, 0); });

@@ -4,7 +4,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { ell, noise3, polygonize, prim, type Displace, type Hull, type Prim, type V3 } from './sdf.ts';
 import type { Look } from './looks.ts';
 import { HC, buildLocks } from './locks.ts';
-import { bodyDepth, bodyMaterial, bodyUniforms, decal, type BodyU, type MatKind, type Paint, type Pat } from './mat.ts';
+import { bodyDepth, bodyMaterial, bodyUniforms, clothOf, decal, type BodyU, type MatKind, type Paint, type Pat } from './mat.ts';
 import { Soft, type ChainDef } from './soft.ts';
 export { CHAR_LIGHT } from './mat.ts';
 
@@ -80,6 +80,54 @@ function legPrims(l: Look, o: number, J: V3[], loose: number): Prim[] {
     ell(B.shinL, lerp3(k, a, 0.3, 0.003, 0, -0.024), [0.05 * b + o, 0.11, 0.048 * b + o], 0.04), // lýtko
     prim(B.shinL, k, lerp3(k, a, 1.02), 0.05 * b + o, 0.036 * b + o + loose, 0.03),
   ]);
+}
+
+/** Střih trupu: látka visí z ramen a prsou rovně dolů, svaly pod ní jen naznačí. waist = projmutí, puff = nabrání nad lemem. */
+function shirtPrims(l: Look, o: number, J: V3[], hem = 0.95, waist = 0.97, puff = 0): Prim[] {
+  const b = l.bulk, bl = l.belly, m = Math.max(0, b - 1);
+  const W = 0.153 * (0.7 + 0.3 * b) + o, D = 0.1 * b ** 0.6 + o, H = 0.15 * (0.85 + 0.15 * b) + o + bl * 0.02, Dh = 0.112 * b ** 0.5 + o + bl * 0.02;
+  const w = ((W + H) / 2) * waist, d = ((D + Dh) / 2) * waist, seg = (bn: number, y0: number, y1: number, r0: number, r1: number, z: number, zs: number) => prim(bn, [0, y0, z], [0, y1, z], r0, r1, 0.022, [1, 1, zs]);
+  const p: Prim[] = [
+    seg(B.chest, 1.305, 1.18, W, (W + w) / 2, -0.01, D / W), seg(B.spine, 1.18, 1.06, (W + w) / 2, w + puff, -0.004, d / w), seg(B.hips, 1.06, hem, w + puff, H, -0.004, Dh / H),
+    prim(B.chest, [-0.1 - 0.02 * m, 1.395, -0.02], [0.1 + 0.02 * m, 1.395, -0.02], 0.074 + o + m * 0.02, 0.074 + o + m * 0.02, 0.06, [1, 0.9, 1]),
+    ell(B.neck, [0, 1.478, -0.024], [0.074 + o * 0.6 + m * 0.03, 0.058, 0.062 + o * 0.6], 0.06),
+    ...mir([
+      ell(B.chest, [0.066, 1.34, 0.056 + m * 0.015], [0.078 + m * 0.02 + o * 0.4, 0.066, 0.034 + m * 0.02 + o * 0.7], 0.06),
+      prim(B.chest, [0.045, 1.478, -0.03], [J[5][0] - 0.012, 1.443, -0.018], 0.044 + o * 0.6 + m * 0.03, 0.05 + o * 0.6 + m * 0.02, 0.055), // sklon ramen
+      ell(B.chest, [0.085, 1.32, -0.056], [0.07 + m * 0.03 + o * 0.5, 0.09, 0.042 + o * 0.5], 0.06), // lopatka
+      ell(B.hips, [0.066, 0.935, -0.05], [0.08 + o * 0.4, 0.085, 0.072 + o * 0.6], 0.06),
+    ]),
+  ];
+  if (bl > 0.05) p.push(ell(B.spine, [0, 1.075, 0.045 * bl], [0.13 + 0.05 * bl + o, 0.13 + o * 0.5, 0.09 + 0.085 * bl + o], 0.07));
+  return p;
+}
+/** Rukáv jako trubka látky s klínem v podpaží; wrist < 1 = krátký rukáv. */
+function sleevePrims(l: Look, o: number, J: V3[], wrist = 0.94): Prim[] {
+  const b = 0.6 + 0.4 * l.bulk, m = Math.max(0, l.bulk - 1), [s, e, w] = [J[5], J[6], J[7]];
+  const p = [
+    ell(B.armL, lerp3(s, e, 0.07, -0.004, -0.004), [0.053 * b + o * 0.8 + m * 0.015, 0.053 * b + o * 0.8 + m * 0.012, 0.054 * b + o * 0.8], 0.055),
+    prim(B.armL, lerp3(s, e, 0.12), lerp3(s, e, 1), 0.053 * b + o + m * 0.012, 0.044 * b + o * 1.1, 0.045),
+    prim(B.armL, [J[5][0] - 0.05, 1.352, -0.012], lerp3(s, e, 0.4, 0, -0.01), 0.04 * b + o, 0.044 * b + o, 0.06),
+  ];
+  if (wrist > 0) p.push(prim(B.foreL, e, lerp3(e, w, wrist), 0.045 * b + o * 1.1, 0.032 * b + o * 1.15, 0.03), ell(B.foreL, lerp3(e, w, 0.2, 0, -0.004), [0.046 * b + o, 0.046 * b + o, 0.046 * b + o], 0.04));
+  return mir(p);
+}
+/** Kalhoty: sed, kyčle, volné koleno, lýtko a konec nohavice podle střihu. */
+function trouserPrims(l: Look, J: V3[], ankle: number, ease: number, stack: number): Prim[] {
+  const b = 0.7 + 0.3 * l.bulk, B2 = l.bulk, [h, k, a] = [J[11], J[12], J[13]], bl = l.belly;
+  return [
+    ell(B.hips, [0, 0.965, -0.004], [0.15 * (0.85 + 0.15 * B2) + 0.006 + bl * 0.02, 0.09, 0.11 * B2 ** 0.5 + 0.006 + bl * 0.02], 0.05),
+    prim(B.hips, [-0.035, 0.885, -0.012], [0.035, 0.885, -0.012], 0.066, 0.066, 0.05), // klín
+    ...mir([
+      ell(B.hips, [0.07, 0.918, -0.056], [0.083, 0.084, 0.08], 0.05), ell(B.hips, [0.1 * (0.8 + 0.2 * B2), 0.9, -0.004], [0.068, 0.1, 0.085], 0.06),
+      prim(B.thighL, lerp3(h, k, 0.03, 0.004, 0, 0.004), lerp3(h, k, 0.97, 0, 0, 0.004), 0.092 * b + ease, 0.058 * b + ease, 0.04),
+      ell(B.thighL, lerp3(h, k, 0.36, 0.006, 0, 0.018), [0.076 * b + ease, 0.16, 0.072 * b + ease], 0.05),
+      ell(B.shinL, lerp3(h, k, 1.02, 0, 0, 0.01), [0.056 * b + ease, 0.062, 0.056 * b + ease], 0.04),
+      prim(B.shinL, k, lerp3(k, a, 1.0), 0.056 * b + ease, ankle, 0.035),
+      ell(B.shinL, lerp3(k, a, 0.32, 0.002, 0, -0.018), [0.052 * b + ease, 0.12, 0.052 * b + ease], 0.045),
+      ...(stack ? [ell(B.shinL, lerp3(k, a, 0.86, 0, 0, 0.004), [ankle + stack, 0.045, ankle + stack * 1.15], 0.03)] : []),
+    ]),
+  ];
 }
 
 function headPrims(l: Look): Prim[] {
@@ -251,6 +299,7 @@ export function buildKit(key: string, l: Look, detail = 1): BodyKit {
       if (l.top === 'apron') out.push([fronts[0], s * (1 - lo)], [fronts[0] + 1, s * lo]);
       else { const f = ss(-0.07, 0.07, z), r = ss(-0.05, 0.05, x); for (const [cs, k] of [[fronts, f], [backs, 1 - f]] as const) for (const i of [0, 1]) { const w = s * k * (i ? 1 - r : r); if (w > 0.01) out.push([cs[i], w * (1 - lo)], [cs[i] + 1, w * lo]); } }
     }
+    if (!fronts.length && y < 1.02) { const s = ss(1.02, 0.93, y) * 0.42, r = ss(-0.06, 0.06, x); out.push([B.thighL, s * r], [B.thighR, s * (1 - r)]); } // lem jde za stehny
     return out.length ? out : null;
   };
   const jaw: Reskin = (x, y, z) => { const yy = y - HC + x * x * 2.2; const w = ss(-0.0642, -0.0668, yy) * ss(-0.137, -0.108, y - HC) * ss(-0.012, 0.035, z); return w > 0.01 ? [[B.jaw, w]] : null; };
@@ -283,18 +332,17 @@ export function buildKit(key: string, l: Look, detail = 1): BodyKit {
   };
   const T = l.top, cloth = l.topFabric;
   const cuffAt = (t: number, r: number): Prim => prim(B.foreL, lerp3(J[6], J[7], t - 0.03), lerp3(J[6], J[7], t + 0.03), r, r, 0.012);
-  const blouse = (y: number, r: number): Prim => prim(B.spine, [-0.055, y, -0.004], [0.055, y, -0.004], r + 0.02 * l.bulk, r + 0.02 * l.bulk, 0.035, [1, 0.42, 1.0]);
   const puff = (r: number): Prim[] => mir([ell(B.foreL, lerp3(J[6], J[7], 0.74), [r, r, r], 0.03)]); // rukáv nad manžetou
   if (T === 'tank' || T === 'vest' || T === 'apron') add(armPrims(l, 0, J), 0.0092, 0.022, 'skin', 'arm', { a: l.skin, k: l.tattoo ?? 0 });
   const front = (w0: number, w1: number): Prim[] => [ // rozepnutý předek
     prim(B.spine, [0, 0.8, 0.2], [0, 1.56, 0.16], w0, w1, 0.012, [1, 1, 3.4], -1)];
-  const under = (o: number, k = 0, b?: string) => add(torsoPrims(l, o, J), 0.0115, 0.022, 'cotton', 'under', { a: l.under, b, k }, { keep: (x, y, z) => (z > 0.03 && x < 0.1) || (y > 1.49 && x < 0.1), skin: (x, y, z) => { const b2 = belly(x, y, z); return b2 > 0.01 ? [[B.belly, b2]] : null; } });
+  const under = (o: number, k = 0, b?: string) => add(shirtPrims(l, o, J, 0.93, 0.95), 0.0115, 0.022, 'cotton', 'under', { a: l.under, b, k }, { keep: (x, y, z) => y > 0.955 && ((z > 0.03 && x < 0.1) || (y > 1.49 && x < 0.1)), skin: (x, y, z) => { const b2 = belly(x, y, z); return b2 > 0.01 ? [[B.belly, b2]] : null; } });
   const main = (p: Prim[], cell: number, soft: number, paint: Omit<Paint, 'a'>, amp: number) => add(p, cell, soft, cloth, T as Pat, { a: l.topColor, b: l.trim, ...paint }, { disp: sag(amp), skin: torsoSkin });
   const emblem = l.emblem ? decal(l.emblem) : null;
 
   if (T === 'bomber' || T === 'track' || T === 'biker') {
     const open = T !== 'track';
-    main([...torsoPrims(l, 0.02, J), ...armPrims(l, 0.013, J, 0.98), ...mir([cuffAt(0.93, 0.035)]), blouse(1.03, 0.105), ...(T === 'biker' ? [] : puff(0.043)),
+    main([...shirtPrims(l, 0.021, J, 0.95, 0.97, T === 'biker' ? 0 : 0.012), ...sleevePrims(l, T === 'biker' ? 0.011 : 0.016, J), ...mir([cuffAt(0.93, 0.035)]), ...(T === 'biker' ? [] : puff(0.043)),
       prim(B.hips, [-0.06, 0.952, 0], [0.06, 0.952, 0], 0.119 + 0.02 * l.bulk, 0.119 + 0.02 * l.bulk, 0.02, [1, 0.3, 1.02]),
       prim(B.neck, [0, 1.492, -0.026], [0, 1.528, -0.03], 0.079, 0.082, 0.014, [1, 0.32, 1]),
       prim(B.neck, [0, 1.52, -0.02], [0, 1.6, -0.016], 0.064, 0.066, 0.008, [1, 0.5, 1], -1),
@@ -302,7 +350,7 @@ export function buildKit(key: string, l: Look, detail = 1): BodyKit {
       ...(open ? front(0.05, 0.062) : [])], 0.0098, 0.022, { d: T === 'bomber' ? '#16283b' : l.trim === '#eef0ea' ? '#164d38' : l.topColor, open: open ? [0.05, 0.062] : undefined, tex: emblem }, 0.006);
     if (open) under(0.006);
   } else if (T === 'hoodie') {
-    main([...torsoPrims(l, 0.024, J), ...armPrims(l, 0.017, J, 0.98), ...mir([cuffAt(0.92, 0.036)]), blouse(1.01, 0.11), ...puff(0.047),
+    main([...shirtPrims(l, 0.027, J, 0.93, 0.96, 0.008), ...sleevePrims(l, 0.021, J), ...mir([cuffAt(0.92, 0.036)]), ...puff(0.047),
       prim(B.hips, [-0.06, 0.93, 0], [0.06, 0.93, 0], 0.121 + 0.022 * l.bulk, 0.121 + 0.022 * l.bulk, 0.02, [1, 0.3, 1.02]),
       prim(B.spine, [-0.4, 0.812, 0], [0.4, 0.812, 0], 0.09, 0.09, 0.01, [1, 1, 5], -1),
       prim(B.neck, [-0.06, 1.505, -0.075], [0.06, 1.505, -0.075], 0.052, 0.052, 0.03, [1, 1, 1]), // složená kapuce
@@ -311,7 +359,7 @@ export function buildKit(key: string, l: Look, detail = 1): BodyKit {
       prim(B.spine, [-0.075, 1.03, 0.115 + l.belly * 0.07], [0.075, 1.03, 0.115 + l.belly * 0.07], 0.045, 0.045, 0.01, [1, 1, 0.42]), // kapsa
     ], 0.0098, 0.022, { e: '#d9d5cc', tex: emblem }, 0.008);
   } else if (T === 'coat') {
-    main([...torsoPrims(l, 0.026, J), ...armPrims(l, 0.017, J, 0.98), ...mir([cuffAt(0.9, 0.043)]), prim(B.spine, [-0.045 * l.bulk, 1.17, 0], [0.045 * l.bulk, 0.98, 0], 0.115, 0.125, 0.06), prim(B.spine, [0.045 * l.bulk, 1.17, 0], [-0.045 * l.bulk, 0.98, 0], 0.115, 0.125, 0.06),
+    main([...shirtPrims(l, 0.028, J, 0.95, 0.94), ...sleevePrims(l, 0.018, J, 0.98), ...mir([cuffAt(0.9, 0.043)]), prim(B.spine, [-0.045 * l.bulk, 1.17, 0], [0.045 * l.bulk, 0.98, 0], 0.115, 0.125, 0.06), prim(B.spine, [0.045 * l.bulk, 1.17, 0], [-0.045 * l.bulk, 0.98, 0], 0.115, 0.125, 0.06),
       ...mir([prim(B.hips, [0.085, 0.94, -0.012], [0.118, 0.5, -0.02], 0.132, 0.158, 0.05)]),
       ...mir([prim(B.chest, [0.034, 1.12, 0.128], [0.072, 1.44, 0.082], 0.02, 0.04, 0.012, [1, 1, 0.36])]), // klopy
       prim(B.neck, [0, 1.5, -0.034], [0, 1.545, -0.044], 0.084, 0.09, 0.014, [1, 0.3, 1]),
@@ -321,19 +369,19 @@ export function buildKit(key: string, l: Look, detail = 1): BodyKit {
       ...front(0.036, 0.05)], 0.0108, 0.03, { open: [0.036, 0.05], k: l.trim === '#c79a3c' ? 1 : 0 }, 0.006);
     under(0.006, l.under === '#141216' ? 0 : 1, l.trim);
   } else if (T === 'tank') {
-    main([...torsoPrims(l, 0.008, J),
+    main([...shirtPrims(l, 0.014, J, 0.95, 0.96), prim(B.spine, [-0.4, 0.84, 0], [0.4, 0.84, 0], 0.09, 0.09, 0.008, [1, 1, 5], -1),
       ...mir([prim(B.chest, [0.2 + 0.05 * (l.bulk - 1), 1.5, 0], [0.24 + 0.05 * (l.bulk - 1), 1.31, 0], 0.075, 0.07, 0.012, [1, 1, 3], -1)]),
       prim(B.neck, [0, 1.53, 0.02], [0, 1.47, 0.12], 0.075, 0.07, 0.012, [1, 1, 1], -1)], 0.0098, 0.022, { tex: emblem }, 0.003);
-    add(torsoPrims(l, 0, J), 0.0115, 0.022, 'skin', 'arm', { a: l.skin }, { keep: (_x, y) => y > 1.22 });
+    add(torsoPrims(l, -0.003, J), 0.0115, 0.022, 'skin', 'arm', { a: l.skin }, { keep: (x, y) => y > 1.3 + Math.max(0, 0.12 - x) * 0.5 });
   } else if (T === 'vest') {
-    main([...torsoPrims(l, 0.02, J),
+    main([...shirtPrims(l, 0.024, J, 0.95, 0.96), prim(B.spine, [-0.4, 0.862, 0], [0.4, 0.862, 0], 0.09, 0.09, 0.008, [1, 1, 5], -1),
       ...mir([prim(B.chest, [0.215 + 0.05 * (l.bulk - 1), 1.52, 0], [0.24 + 0.05 * (l.bulk - 1), 1.33, 0], 0.066, 0.06, 0.012, [1, 1, 3], -1)]),
       prim(B.neck, [0, 1.54, 0.0], [0, 1.5, 0.06], 0.075, 0.08, 0.012, [1, 1, 1], -1), ...front(0.045, 0.07)], 0.0098, 0.022, { open: [0.045, 0.07], k: l.topFabric === 'nylon' ? 1 : 0 }, 0.004);
-    add([...torsoPrims(l, 0.006, J), ...armPrims(l, 0.01, J).slice(0, 6), ...mir([prim(B.armL, lerp3(J[5], J[6], 0.78), lerp3(J[5], J[6], 1.3), 0.085, 0.1, 0.016, [1, 1, 1], -1)])], 0.009, 0.022, 'cotton', 'under', { a: l.under }, { keep: (x, y, z) => (z > 0.03 && x < 0.13) || y > 1.46 || x > 0.15, skin: (x, y, z) => { const b2 = belly(x, y, z); return b2 > 0.01 ? [[B.belly, b2]] : null; } });
+    add([...shirtPrims(l, 0.009, J, 0.93, 0.95), ...sleevePrims(l, 0.014, J, 0), ...mir([prim(B.armL, lerp3(J[5], J[6], 0.78), lerp3(J[5], J[6], 1.3), 0.085, 0.1, 0.016, [1, 1, 1], -1)])], 0.009, 0.022, 'cotton', 'under', { a: l.under }, { keep: (x, y, z) => y > (z > 0 ? 0.985 : 0.955) && ((z > 0.03 && x < 0.13) || y > 1.46 || x > 0.15), skin: (x, y, z) => { const b2 = belly(x, y, z); return b2 > 0.01 ? [[B.belly, b2]] : null; } });
   } else {
     // zástěra přes košili s vyhrnutými rukávy
-    add([...torsoPrims(l, 0.01, J), ...armPrims(l, 0.012, J).slice(0, 6), ...mir([ell(B.armL, lerp3(J[5], J[6], 1.04), [0.05 + 0.02 * l.bulk, 0.05 + 0.02 * l.bulk, 0.045 + 0.02 * l.bulk], 0.014), prim(B.armL, lerp3(J[5], J[6], 1.18), lerp3(J[5], J[6], 1.56), 0.09, 0.105, 0.008, [1, 1, 1], -1)])], 0.0105, 0.022, 'cotton', 'under', { a: l.under }, { disp: sag(0.006), skin: (x, y, z) => { const b2 = belly(x, y, z); return b2 > 0.01 ? [[B.belly, b2]] : null; } });
-    main([...torsoPrims(l, 0.026, J), prim(B.hips, [-0.07, 0.86, 0.04], [0.07, 0.86, 0.04], 0.135, 0.135, 0.05, [1, 1.1, 1]), prim(B.hips, [-0.09, 0.66, 0.045], [0.09, 0.66, 0.045], 0.12, 0.12, 0.08, [1, 1.5, 1]),
+    add([...shirtPrims(l, 0.012, J, 0.93, 0.96), prim(B.spine, [-0.4, 0.852, 0], [0.4, 0.852, 0], 0.09, 0.09, 0.008, [1, 1, 5], -1), ...sleevePrims(l, 0.016, J, 0), ...mir([ell(B.armL, lerp3(J[5], J[6], 1.04), [0.05 + 0.02 * l.bulk, 0.05 + 0.02 * l.bulk, 0.045 + 0.02 * l.bulk], 0.014), prim(B.armL, lerp3(J[5], J[6], 1.18), lerp3(J[5], J[6], 1.56), 0.09, 0.105, 0.008, [1, 1, 1], -1)])], 0.0105, 0.022, 'cotton', 'under', { a: l.under }, { disp: sag(0.006), skin: (x, y, z) => { const b2 = belly(x, y, z); return b2 > 0.01 ? [[B.belly, b2]] : null; } });
+    main([...shirtPrims(l, 0.028, J, 0.93, 0.98), prim(B.hips, [-0.07, 0.86, 0.04], [0.07, 0.86, 0.04], 0.135, 0.135, 0.05, [1, 1.1, 1]), prim(B.hips, [-0.09, 0.66, 0.045], [0.09, 0.66, 0.045], 0.12, 0.12, 0.08, [1, 1.5, 1]),
       prim(B.hips, [-0.4, 0.48, 0], [0.4, 0.48, 0], 0.09, 0.09, 0.008, [1, 1, 5], -1),
       prim(B.spine, [0, 0.3, -0.13], [0, 1.7, -0.13], 0.16, 0.16, 0.012, [4, 1, 1], -1),
       ...mir([prim(B.chest, [0.26, 1.6, 0.05], [0.24, 1.22, 0.05], 0.13, 0.06, 0.012, [1, 1, 3], -1)]),
@@ -341,11 +389,9 @@ export function buildKit(key: string, l: Look, detail = 1): BodyKit {
   }
 
   // kalhoty
-  const loose = l.pantsFabric === 'denim' ? 0.015 : 0.02;
-  add([ell(B.hips, [0, 0.955, -0.004], [0.152 * (0.85 + 0.15 * l.bulk) + 0.008 + l.belly * 0.02, 0.092, 0.112 * l.bulk ** 0.5 + 0.008 + l.belly * 0.02], 0.05),
-    ...mir([ell(B.hips, [0.068, 0.915, -0.058], [0.084, 0.082, 0.08], 0.05), ell(B.shinL, lerp3(J[12], J[13], 0.86), [0.052 * (0.7 + 0.3 * l.bulk) + loose, 0.04, 0.056 * (0.7 + 0.3 * l.bulk) + loose], 0.03)]),
-    ...legPrims(l, 0.013, J, loose)], 0.0104, 0.026, l.pantsFabric, 'pants', { a: l.pants, b: l.stripe, k: l.stripe ? 2 : l.pantsFabric === 'denim' ? 0 : 1 },
-  { keep: T === 'tank' || T === 'vest' || T === 'apron' ? undefined : (x, y, z) => y < (T === 'hoodie' || T === 'coat' ? 0.945 : 0.96) || (x < 0.07 && z > 0 && T !== 'hoodie' && T !== 'track'), disp: (x, y, z) => -0.007 * (noise3(Math.abs(x) * 8 + 11, y * 13 + 11, z * 8 + 11) - 0.5) * (0.6 + Math.exp(-(((y - 0.16) / 0.08) ** 2))) });
+  const jog = l.pantsFabric !== 'denim' && !!l.stripe, k0 = 0.7 + 0.3 * l.bulk; // tepláky se u kotníku sbíhají do gumy
+  add(trouserPrims(l, J, jog ? 0.047 * k0 : 0.056 * k0 + 0.004, l.pantsFabric === 'denim' ? 0.008 : 0.013, jog ? 0.017 : 0.007), 0.0104, 0.026, l.pantsFabric, 'pants', { a: l.pants, b: l.stripe, k: l.stripe ? 2 : l.pantsFabric === 'denim' ? 0 : 1 },
+  { keep: T === 'tank' || T === 'vest' || T === 'apron' ? undefined : (x, y, z) => y < 0.942 || (x < 0.07 && z > 0 && T !== 'hoodie' && T !== 'track'), disp: (x, y, z) => -0.007 * (noise3(Math.abs(x) * 8 + 11, y * 13 + 11, z * 8 + 11) - 0.5) * (0.6 + Math.exp(-(((y - 0.16) / 0.08) ** 2))) });
 
   // boty
   const sh = shoePrims(J);
@@ -417,7 +463,7 @@ export function makeBody(kit: BodyKit): Body {
   root.updateMatrixWorld(true);
   const skeleton = new THREE.Skeleton(bones);
   const U = bodyUniforms(); U.uJs.value.set(J[5][0], J[5][1]); U.uJe.value.set(J[6][0], J[6][1]);
-  const depth = bodyDepth(U);
+  const depth = bodyDepth(U), depths = new Map<string, THREE.Material>();
   const ex = { fx: J[13][0], hair: l.hair, scalp: l.hairStyle === 'bald' ? 0.12 : l.hairStyle === 'mohawk' ? 0.45 : l.hairStyle === 'helmet' ? 0 : 0.92 };
   const mats: THREE.Material[] = [depth];
   const meshes = kit.pieces.map((p) => {
@@ -425,7 +471,9 @@ export function makeBody(kit: BodyKit): Body {
     mats.push(m);
     const s = new THREE.SkinnedMesh(p.geo, m);
     s.castShadow = s.receiveShadow = true;
-    s.customDepthMaterial = depth;
+    const cl = clothOf(p.kind, p.pat); let dm: THREE.Material = depth;
+    if (cl) { const id = cl.join(); dm = depths.get(id) ?? bodyDepth(U, cl); if (!depths.has(id)) { depths.set(id, dm); mats.push(dm); } }
+    s.customDepthMaterial = dm;
     s.frustumCulled = false;
     s.bind(skeleton, new THREE.Matrix4());
     root.add(s);
@@ -462,7 +510,7 @@ export function makeBody(kit: BodyKit): Body {
     }
   }
   root.scale.setScalar(l.height);
-  const soft = new Soft(root, bones, kit.chains, chainBones, J, l.height);
+  const soft = new Soft(root, bones, kit.chains, chainBones, J, l.height); U.uLag.value = soft.lag;
   return {
     root, bones, skeleton, flash: U.uFlash, wet: U.uWet, fade: U.uFade, meshes, joints: J, scale: l.height, look: l, U, soft, lids, eyes,
     dispose() { mats.forEach((m) => m.dispose()); skeleton.dispose(); eyeM.dispose(); },

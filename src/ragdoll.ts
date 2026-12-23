@@ -19,7 +19,7 @@ export class Ragdoll {
   static obstacles: Obstacle[] = [];
   p = new Float32Array(N * 3); o = new Float32Array(N * 3);
   links: [number, number, number, number, number][] = []; // a, b, délka, tuhost, 0 pevná / 1 jen minimum
-  acc = 0; settle = 0;
+  acc = 0; settle = 0; belly = 0;
   gq: THREE.Quaternion[] = Array.from({ length: 17 }, () => new THREE.Quaternion());
   s: number;
 
@@ -30,7 +30,7 @@ export class Ragdoll {
     for (let i = 0; i < N; i++) { const e = body.bones[BONE[i]].matrixWorld.elements; const k = i === 2 ? 0.11 : 0; out[i * 3] = e[12] + e[4] * k; out[i * 3 + 1] = e[13] + e[5] * k; out[i * 3 + 2] = e[14] + e[6] * k; }
   }
   constructor(an: Animator, f: Fighter, prev?: Float32Array, prevDt = 0) {
-    const body = an.body, s = (this.s = body.scale);
+    const body = an.body, s = (this.s = body.scale); this.belly = 0.085 * body.look.belly;
     body.root.position.set(f.x, f.y, f.z); body.root.rotation.set(0, an.yaw, 0);
     body.root.updateMatrixWorld(true);
     for (let i = 0; i < N; i++) {
@@ -89,6 +89,7 @@ export class Ragdoll {
       }
       p[a] += ex; p[a + 2] += ez; p[a + 1] += ey; o[a] += ex * 0.8; o[a + 2] += ez * 0.8; o[a + 1] += ey * 0.7;
     }
+    this.frame(9, 10, 0, 1, v6, v5); const bel = this.belly * Math.max(0, -v6.y); // velké břicho drží ležícího výš
     for (let it = 0; it < 14; it++) {
       for (const [a, b, len, st, kind] of this.links) {
         const A = a * 3, Bb = b * 3;
@@ -101,7 +102,7 @@ export class Ragdoll {
       if (it % 4 === 1) this.joints();
       if (it % 7 === 3) this.bodies(f);
       for (let i = 0; i < N; i++) {
-        const a = i * 3, r = RAD[i] * s;
+        const a = i * 3, r = (RAD[i] + (i === 0 || i === 9 || i === 10 ? bel : 0)) * s;
         if (p[a + 1] < r) {
           p[a + 1] = r;
           if (it === 0) { const fr = this.settle > 8 ? 0.42 : 0.24; o[a] += (p[a] - o[a]) * fr; o[a + 2] += (p[a + 2] - o[a + 2]) * fr; const vy = p[a + 1] - o[a + 1]; if (vy < 0) o[a + 1] = p[a + 1] + vy * 0.22; }

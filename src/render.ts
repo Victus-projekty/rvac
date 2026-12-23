@@ -12,6 +12,7 @@ import { HALF, type Ev, type Fighter, type Game, type Prop } from './game.ts';
 import { LOOKS } from './looks.ts';
 import { fragments, junkMesh, pickupMesh, propMesh, scooterMesh, weaponMesh } from './models.ts';
 import { MOVES, type Move } from './moves.ts';
+import { Puddles } from './puddles.ts';
 import { Physics, type Pusher } from './physics.ts';
 import { Ragdoll } from './ragdoll.ts';
 import type { Weapon } from './stages.ts';
@@ -40,7 +41,15 @@ export class Renderer {
   views = new Map<number, View>(); propViews = new Map<number, THREE.Object3D>(); picks = new Map<number, THREE.Object3D>(); shots = new Map<number, THREE.Object3D>();
   comp!: EffectComposer; bloom!: UnrealBloomPass; grade!: ShaderPass;
   refl: THREE.WebGLRenderTarget | null = null; reflCam = new THREE.PerspectiveCamera(); reflMat = new THREE.Matrix4();
-  floorU = { tR: { value: null as THREE.Texture | null }, mR: { value: this.reflMat }, wet: { value: 0.5 }, rk: { value: 0 }, time: { value: 0 }, rain: { value: 0 } };
+  floorU = { tR: { value: null as THREE.Texture | null }, mR: { value: this.reflMat }, wet: { value: 0.5 }, rk: { value: 0 }, time: { value: 0 }, rain: { value: 0 }, tP: { value: null as THREE.Texture | null }, mP: { value: new THREE.Vector4() }, lim: { value: 0.5 }, px: { value: new THREE.Vector2(1 / 512, 1 / 512) }, skyC: { value: new THREE.Color() }, rip: { value: Array.from({ length: 14 }, () => new THREE.Vector4(0, 0, -9, 0)) } };
+  puddles: Puddles | null = null; private ripI = 0;
+  /** Kruhy na vodě, případně i stříkance; mimo kaluž neudělá nic. */
+  splash(x: number, z: number, k: number) {
+    const d = this.puddles?.at(x, z) ?? 0; if (d <= 0.05 || Math.abs(x - this.cx) > 8) return;
+    this.floorU.rip.value[this.ripI++ % 14].set(x, z, this.time, Math.min(1, k)); if (k < 0.3) return;
+    const n = Math.round(4 + k * 12), c = this.world!.water;
+    for (let i = 0; i < n; i++) { const a = Math.random() * 6.283, v = (0.35 + Math.random() * 0.9) * (0.7 + k); this.fx.add({ x: x + Math.cos(a) * 0.07, y: 0.03, z: z + Math.sin(a) * 0.06, vx: Math.cos(a) * v, vy: (0.7 + Math.random() * 1.5) * (0.55 + k * 0.7), vz: Math.sin(a) * v * 0.7, life: 0.3 + Math.random() * 0.3, s0: 0.014 + Math.random() * 0.018, s1: 0.008, grav: 9.8, a: 0.7, add: 0.5, stretch: 0.02, floor: true }, c, 0.8); }
+  }
   shake = 0; zoom = 0; punch = 0; cx = 5; cy = 1; focus = 0; focusX = 0; time = 0; w = 1; h = 1; pmrem: THREE.PMREMGenerator; kitQ = 0.6;
   avg = 16; slowFrames = 0; auto = true; blobM = new THREE.MeshBasicMaterial({ map: softDot(), color: '#000', transparent: true, depthWrite: false, opacity: 0.5, polygonOffset: true, polygonOffsetFactor: -1 });
   onStep: ((x: number, run: boolean) => void) | null = null;
@@ -86,7 +95,7 @@ export class Renderer {
           c*=1.-vig*smoothstep(.12,.62,r)*.62; c=mix(c,vec3(.55,.02,.03)*(l+.25),hurt*smoothstep(.1,.5,r));
           c+=(h(u+fract(t))-.5)*.022; if(bars>0. && (u.y<bars||u.y>1.-bars)) c=vec3(0.); gl_FragColor=vec4(c,1.); }` });
     this.comp.addPass(this.grade); this.applyGrade();
-    if (this.q.refl > 0) { const k = this.q.refl; this.refl?.dispose(); this.refl = new THREE.WebGLRenderTarget(Math.round(this.w * pr * k), Math.round(this.h * pr * k), { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }); this.floorU.tR.value = this.refl.texture; }
+    if (this.q.refl > 0) { const k = this.q.refl; this.refl?.dispose(); this.refl = new THREE.WebGLRenderTarget(Math.round(this.w * pr * k), Math.round(this.h * pr * k), { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }); this.floorU.tR.value = this.refl.texture; this.floorU.px.value.set(1 / this.refl.width, 1 / this.refl.height); }
     this.floorU.rk.value = this.q.refl > 0 ? 1 : 0;
   }
   private applyGrade() { const w = this.world; if (!w || !this.grade) return; const u = this.grade.uniforms; u.sat.value = w.grade.sat; (u.lift.value as THREE.Color).set(w.grade.lift).convertLinearToSRGB(); (u.gain.value as THREE.Color).set(w.grade.gain).convertLinearToSRGB(); this.bloom.strength = w.bloom; this.r.toneMappingExposure = w.exposure; }
@@ -97,7 +106,7 @@ export class Renderer {
     this.clear(); progress(0.05); await wait();
     const w = (this.world = buildWorld(g.stage.theme, g.stage.length)); mark('world'); progress(0.35); await wait();
     const fm = new THREE.MeshStandardMaterial({ ...FLOOR_TEX[g.stage.theme](), roughness: 1, metalness: 0, normalScale: new THREE.Vector2(1, 1).multiplyScalar(g.stage.theme === 'roof' ? 0.32 : 0.55) });
-    this.floorShader(fm); w.floor.material = fm; w.floor.receiveShadow = true; this.floorU.wet.value = w.wet; this.floorU.rain.value = w.rain ? 1 : 0;
+    this.floorShader(fm); w.floor.material = fm; w.floor.receiveShadow = true; this.puddles = new Puddles(g.stage.length, w.wet, ['station', 'harbor', 'market', 'roof'].indexOf(g.stage.theme) + 1); this.floorU.tP.value = this.puddles.tex; this.floorU.mP.value.set(...this.puddles.map); this.floorU.lim.value = this.puddles.lim; this.floorU.skyC.value.set(w.hemi.sky).multiplyScalar(0.16); for (const q of this.floorU.rip.value) q.z = -9; this.floorU.wet.value = w.wet; this.floorU.rain.value = w.rain ? 1 : 0;
     this.scene.add(w.group, w.floor);
     this.scene.fog = new THREE.Fog(w.fog.color, w.fog.near, w.fog.far); this.scene.background = new THREE.Color(w.fog.color);
     this.scene.environment?.dispose(); this.scene.environment = this.pmrem.fromScene(w.env, 0.03).texture; this.scene.environmentIntensity = w.envPower;
@@ -116,6 +125,7 @@ export class Renderer {
     for (const [id] of this.views) this.dropView(id);
     for (const m of [this.propViews, this.picks, this.shots]) { m.forEach((o) => this.scene.remove(o)); m.clear(); }
     if (this.world) { this.scene.remove(this.world.group, this.world.floor); this.world.dispose(); this.world = null; }
+    this.puddles?.dispose(); this.puddles = null;
     if (this.phys) { this.scene.remove(this.phys.group); this.phys.dispose(); this.phys = null; }
     this.fx.ps = []; for (const d of this.fx.decals) this.fx.group.remove(d.m); this.fx.decals = [];
   }
@@ -124,19 +134,28 @@ export class Renderer {
       Object.assign(s.uniforms, this.floorU);
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform mat4 mR; varying vec4 vR; varying vec3 vW;').replace('#include <project_vertex>', '#include <project_vertex>\nvW=(modelMatrix*vec4(transformed,1.)).xyz; vR=mR*vec4(vW,1.);');
       s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-        uniform sampler2D tR; uniform float wet,rk,time,rain; varying vec4 vR; varying vec3 vW; float pud;
+        uniform sampler2D tR,tP; uniform float wet,rk,time,rain,lim; uniform vec4 mP,rip[14]; uniform vec2 px; uniform vec3 skyC; varying vec4 vR; varying vec3 vW; float pud,shore; vec2 wav;
         float hh(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
         float vn(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(hh(i),hh(i+vec2(1,0)),f.x),mix(hh(i+vec2(0,1)),hh(i+vec2(1,1)),f.x),f.y); }
-        vec2 drops(vec2 p){ vec2 o=vec2(0.); for(int k=0;k<2;k++){ vec2 q=p*(2.3+float(k)*1.7)+float(k)*7.3, i=floor(q), f=fract(q)-.5; float h=hh(i), t=fract(time*1.3+h*7.); vec2 c=(vec2(hh(i+3.1),hh(i+5.7))-.5)*.5; float d=length(f-c), w=sin((d-t*.5)*42.)*smoothstep(.12,.0,abs(d-t*.5))*(1.-t); o+=normalize(f-c+1e-4)*w; } return o; }`)
+        vec2 drops(vec2 p){ vec2 o=vec2(0.); for(int k=0;k<2;k++){ vec2 q=p*(2.3+float(k)*1.7)+float(k)*7.3, i=floor(q), f=fract(q)-.5; float h=hh(i), t=fract(time*1.3+h*7.); vec2 c=(vec2(hh(i+3.1),hh(i+5.7))-.5)*.5; float d=length(f-c), w=sin((d-t*.5)*42.)*smoothstep(.12,.0,abs(d-t*.5))*(1.-t); o+=normalize(f-c+1e-4)*w; } return o; }
+        vec2 rings(vec2 p){ vec2 o=vec2(0.); for(int i=0;i<14;i++){ float t=time-rip[i].z; if(t<0.||t>1.5) continue; vec2 d=p-rip[i].xy; float l=length(d), r=t*.95; if(l>r+.2) continue; o+=d/(l+1e-3)*sin((l-r)*46.)*exp(-pow((l-r)/.13,2.))*rip[i].w*exp(-t*2.4)*smoothstep(0.,.06,t); } return o; }
+        vec2 breeze(vec2 p){ float a=vn(p*3.1+time*.35), b=vn(p*3.1+vec2(.12,0.)+time*.35), c=vn(p*3.1+vec2(0.,.12)+time*.35); return vec2(a-b,a-c); }`)
         .replace('#include <map_fragment>', `#include <map_fragment>
-        { float n=vn(vW.xz*vec2(.55,.9)+3.)*.62+vn(vW.xz*vec2(1.7,2.4))*.28+vn(vW.xz*6.)*.1; pud=smoothstep(.62-wet*.2,.7-wet*.18,n)*step(.01,wet); float damp=smoothstep(.2,.62,n)*wet;
-          diffuseColor.rgb*=mix(1.,.62,damp)*mix(1.,.55,pud); diffuseColor.rgb*=.86+.28*vn(vW.xz*.35); }`)
-        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor=mix(roughnessFactor*(1.-wet*.28),.05,pud);')
-        .replace('#include <normal_fragment_maps>', `vec3 flatN=normal;\n#include <normal_fragment_maps>\nnormal=normalize(mix(normal,flatN,pud*.94)); vec2 rip=vec2(0.); if(rain>.5){ rip=drops(vW.xz)*(.25+pud*.75); normal=normalize(normal+vec3(rip.x,0.,-rip.y)*.35); }`)
-        .replace('#include <aomap_fragment>', '#include <aomap_fragment>\nif(rk>.5) reflectedLight.indirectSpecular*=1.-pud*.88;')
-        .replace('#include <opaque_fragment>', `outgoingLight=min(outgoingLight,vec3(1.3)); if(rk>.5){ vec2 uvR=vR.xy/vR.w+(normal.xy-flatN.xy)*vec2(.05,.09)+rip*.012; float dd=(1.-pud);
-          vec3 rc=texture2D(tR,uvR,dd*4.).rgb*.4; for(int k=1;k<5;k++){ float o=float(k)*(.0025+dd*.011); rc+=texture2D(tR,uvR+vec2(0.,o),dd*4.+.5).rgb*.15; }
-          float fr=.05+.95*pow(1.-saturate(dot(normalize(vViewPosition),flatN)),3.2); outgoingLight+=min(rc,vec3(2.))*mix(wet*.24,1.,pud)*mix(.18,1.,fr)*mix(vec3(1.),diffuseColor.rgb*2.4,dd*.6); }
+        { float n=texture2D(tP,(vW.xz-mP.xy)*mP.zw).r+(vn(vW.xz*14.)-.5)*.012, on=step(.01,wet); pud=smoothstep(lim,lim+.028,n)*on; float deep=smoothstep(lim,lim+.17,n)*on, damp=smoothstep(lim-.2,lim+.005,n)*wet; shore=damp*(1.-pud);
+          float lum=dot(diffuseColor.rgb,vec3(.33)); diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*diffuseColor.rgb/max(lum,.02),damp*.25); // mokrý povrch je tmavší a sytější
+          diffuseColor.rgb*=mix(1.,.62,damp)*mix(1.,.72,deep); diffuseColor.rgb*=.86+.28*vn(vW.xz*.35);
+          wav=(rain>.5?drops(vW.xz)*.5:vec2(0.))+rings(vW.xz)+breeze(vW.xz)*.1; }`)
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor=mix(roughnessFactor*(1.-shore*.42),.04,pud);')
+        .replace('#include <normal_fragment_maps>', `vec3 flatN=normal;\n#include <normal_fragment_maps>\nnormal=normalize(mix(normal,flatN,max(min(1.,pud*2.)*.985,shore*.35))+(viewMatrix*vec4(wav.x,0.,wav.y,0.)).xyz*(.07+.2*pud)*step(.02,pud+rain*.4));`)
+        .replace('#include <aomap_fragment>', '#include <aomap_fragment>\nif(rk>.5) reflectedLight.indirectSpecular*=1.-max(pud*.96,shore*.4);')
+        .replace('#include <opaque_fragment>', `outgoingLight=min(outgoingLight,vec3(1.3)); if(rk>.5){
+          vec2 base=vR.xy/vR.w, off=(normal.xy-flatN.xy); vec3 V=normalize(vViewPosition); float fr=.035+.965*pow(1.-saturate(dot(V,flatN)),4.);
+          if(pud>.01){ // hladina: ostrý obraz, zvlněný jen vodou, s jemným svislým protažením
+            vec2 u=base+wav*pud*vec2(.012,.02); float e=(1.-pud)*3.; vec3 rc=texture2D(tR,u,e).rgb*.46+texture2D(tR,u+vec2(0.,px.y*1.5),e).rgb*.2+texture2D(tR,u-vec2(0.,px.y*1.5),e).rgb*.2+texture2D(tR,u+vec2(0.,px.y*5.),e+1.).rgb*.14;
+            outgoingLight=mix(outgoingLight,outgoingLight*(1.-fr),pud)+min(rc,vec3(3.))*pud*clamp(.2+fr*1.7,0.,1.); outgoingLight+=pud*fr*skyC; }
+          float sh=shore*(1.-pud); if(sh>.01){ // mokrá dlažba: rozmazané šmouhy světel
+            vec3 rc=vec3(0.); for(int k=0;k<5;k++){ float o=float(k); rc+=texture2D(tR,base+off*vec2(.05,.1)+vec2((hh(vW.xz*90.+o)-.5)*.004,(o-1.)*.013),3.+o*.35).rgb*.2; }
+            outgoingLight+=min(rc,vec3(1.6))*sh*(.1+fr*.85)*mix(vec3(1.),diffuseColor.rgb*4.,.45); } }
           #include <opaque_fragment>`);
     };
   }
@@ -149,7 +168,7 @@ export class Renderer {
     const blob = Array.from({ length: 3 }, () => { const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), this.blobM); m.renderOrder = 2; this.scene.add(m); return m; });
     v = { body, an, trail, weapon: null, scooter: null, blob, warn: 0, red: false, seen: false, limb: new THREE.Vector3() };
     if (this.world?.rain) body.wet.value = 0.75; else body.wet.value = 0.1;
-    an.onStep = (x, z, run) => { if (Math.abs(x - this.cx) < 8) { if (run) this.fx.dust(x, z, 2, 0.5, '#b9b2a8', 0.12); if (f.hero) this.onStep?.(x, run); } };
+    an.onStep = (x, z, run) => { this.splash(x, z, run ? 0.75 : 0.32); if (Math.abs(x - this.cx) < 8) { if (run) this.fx.dust(x, z, 2, 0.5, '#b9b2a8', 0.12); if (f.hero) this.onStep?.(x, run); } };
     this.scene.add(body.root, trail.mesh); this.views.set(f.id, v);
     return v;
   }
@@ -219,9 +238,9 @@ export class Renderer {
       case 'guardbreak': fx.sparks(e.x, e.y, z, e.dx, e.dz, 26, '#ffd060', 7); this.shake = 0.5; break;
       case 'perfect': for (let i = 0; i < 3; i++) fx.add({ x: e.x, y: 1, z, life: 0.5, s0: 0.4 + i * 0.3, s1: 2.2 + i * 0.8, shape: 1, a: 0.5 }, '#b8f0ff', 1.2); this.zoom = 0.8; break;
       case 'dodge': fx.dust(e.x, e.z, 6, 1.4); break;
-      case 'thud': fx.dust(e.x, e.z, Math.round(6 + e.p * 9), 1.2 + e.p * 1.5, this.world?.rain ? '#a9bcc2' : '#b9b2a8', 0.26); this.shake = Math.max(this.shake, e.p * 0.3); this.phys?.blast(e.x, 0, e.z, 1.1, e.p * 1.1); break;
+      case 'thud': for (let i = 0; i < 5; i++) this.splash(e.x + (Math.random() - 0.5) * 1.1, e.z + (Math.random() - 0.5) * 0.5, 0.6 + e.p * 0.4); fx.dust(e.x, e.z, Math.round(6 + e.p * 9), 1.2 + e.p * 1.5, this.world?.rain ? '#a9bcc2' : '#b9b2a8', 0.26); this.shake = Math.max(this.shake, e.p * 0.3); this.phys?.blast(e.x, 0, e.z, 1.1, e.p * 1.1); break;
       case 'wall': this.shake = 0.3; break;
-      case 'land': fx.dust(e.x, e.z, 4, 0.9, '#b9b2a8', 0.16); break;
+      case 'land': this.splash(e.x, e.z, 0.9); fx.dust(e.x, e.z, 4, 0.9, '#b9b2a8', 0.16); break;
       case 'shock': fx.cracks(e.x, e.z, 2.7); fx.ring(e.x, e.z, 2.6, '#ff8a4a'); fx.dust(e.x, e.z, 26, 3.8, '#a89c8c', 0.4); fx.sparks(e.x, 0.1, e.z, 0, 0, 24, '#ffb060', 6); for (let i = 0; i < 14; i++) fx.add({ x: e.x, y: 0.1, z: e.z, vx: (Math.random() - 0.5) * 6, vy: 2 + Math.random() * 4, vz: (Math.random() - 0.5) * 4, life: 0.9, s0: 0.05, s1: 0.04, grav: 13, add: 0, a: 1, floor: true, shape: 3 }, '#5a5450', 0.6); this.shake = 0.95; this.punch = 0.007; this.phys?.blast(e.x, 0, e.z, 3.2, 4.2); break;
       case 'fury': fx.ring(e.x, e.z, 2.6, '#ffa040'); fx.add({ x: e.x, y: 1.1, z, life: 0.35, s0: 3, s1: 0.6 }, '#ff9a3a', 1.4); this.zoom = 1; this.shake = 0.35; this.phys?.blast(e.x, 0.3, e.z, 2.6, 3); break;
       case 'roar': for (let i = 0; i < 3; i++) fx.add({ x: e.x, y: e.y, z, life: 0.5 + i * 0.14, s0: 0.3, s1: 3 + i * 1.4, shape: 1, a: 0.55 }, '#ff7a4a', 1.4); fx.dust(e.x, e.z, 16, 3); this.shake = 0.8; this.phys?.blast(e.x, 0.3, e.z, 3.4, 3.2); break;

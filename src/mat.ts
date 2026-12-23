@@ -14,10 +14,17 @@ export interface BodyU {
   uWaist: { value: THREE.Vector2 }; // předklon a zkrut
   uHurt: { value: number }; uDirt: { value: number }; uSweat: { value: number };
   uJs: { value: THREE.Vector2 }; uJe: { value: THREE.Vector2 };
+  uLag: { value: THREE.Vector3[] }; // opožděná látka: trup, ruce, nohy
+}
+/** Jak volně látka visí: [trup a rukávy, nohavice]; null = nehýbe se. */
+export function clothOf(kind: MatKind, pat: Pat): [number, number] | null {
+  if (pat === 'pants') return [0, kind === 'denim' ? 0.7 : 1];
+  if (pat === 'arm' || !['bomber', 'track', 'biker', 'hoodie', 'coat', 'tank', 'vest', 'apron', 'under'].includes(pat)) return null;
+  return [kind === 'leather' ? 0.45 : pat === 'under' || pat === 'tank' ? 0.6 : 1, 0];
 }
 export const bodyUniforms = (): BodyU => ({
   uFlash: { value: 0 }, uWet: { value: 0 }, uFade: { value: 0 }, uBend: { value: new THREE.Vector4(0.2, 0.2, 0.2, 0.2) }, uWaist: { value: new THREE.Vector2() },
-  uHurt: { value: 0 }, uDirt: { value: 0 }, uSweat: { value: 0.2 }, uJs: { value: new THREE.Vector2() }, uJe: { value: new THREE.Vector2() },
+  uHurt: { value: 0 }, uDirt: { value: 0 }, uSweat: { value: 0.2 }, uJs: { value: new THREE.Vector2() }, uJe: { value: new THREE.Vector2() }, uLag: { value: Array.from({ length: 5 }, () => new THREE.Vector3()) },
 });
 export interface Paint { a: string; b?: string; d?: string; e?: string; open?: [number, number]; tex?: THREE.Texture | null; k?: number }
 
@@ -45,6 +52,21 @@ vec3 muscle(vec3 p, vec3 n){ // napnutý biceps, triceps a lýtko
   d+=leg*exp(-pow((p.y-.7)/.12,2.))*bk*.006*max(n.z,0.)+leg*exp(-pow((p.y-.36)/.07,2.))*bk*.005*max(-n.z,0.);
   return p+n*d; }
 `;
+// Tíha látky: spodní strana rukávu a nohavice se prověsí, horní dosedne na tělo, při pohybu se všechno opozdí.
+const DRAPE = /* glsl */ `
+uniform vec3 uLag[5];
+vec3 drape(vec3 p, vec3 wp, vec3 n){
+  float ax=abs(p.x), sg=step(p.x,0.), t=dot(vec2(ax,p.y)-uJe,vec2(.72,-.694)); vec3 d=vec3(0.);
+  if(CLOTH.x>0.&&p.y>.9){
+    float arm=smoothstep(uJs.x+.02,uJs.x+.08,ax), sl=arm*smoothstep(-.25,-.12,t)*smoothstep(.225,.15,t), bd=(1.-arm)*smoothstep(1.36,1.1,p.y)*smoothstep(.93,.99,p.y);
+    vec3 L=sg>.5?uLag[2]:uLag[1]; float w=length(L);
+    d+=sl*(vec3(0.,-.019*max(-n.y,0.),0.)-n*.004*max(n.y,0.)+L*.75+n*sin(t*46.+w*160.)*w*.13);
+    vec3 T=uLag[0]; float q=length(T); d+=bd*(T*.6+vec3(0.,-.008*max(-n.y,0.),0.)+n*(max(dot(T,n),0.)*.15+sin(p.y*34.+atan(p.x,p.z)*3.+q*130.)*q*.12)); d*=CLOTH.x; }
+  if(CLOTH.y>0.&&p.y<.86){
+    float lg=smoothstep(.86,.62,p.y)*(.45+.55*smoothstep(.55,.25,p.y))*smoothstep(.09,.15,p.y); vec3 L=sg>.5?uLag[4]:uLag[3]; float w=length(L);
+    d+=CLOTH.y*lg*(vec3(0.,-.02*max(-n.y,0.),0.)-n*.003*max(n.y,0.)+L*.7+n*(max(dot(L,n),0.)*.3+sin(p.y*40.+w*150.)*w*.13)); }
+  wp+=d; wp.y=max(wp.y,min(.012,wp.y-d.y)); return wp; }
+`;
 const VERT_BASE = /* glsl */ `
 #ifdef USE_SKINNING
 { mat4 a=getBoneMatrix(skinIndex.x), b=getBoneMatrix(skinIndex.y), c=getBoneMatrix(skinIndex.z), d=getBoneMatrix(skinIndex.w);
@@ -58,11 +80,15 @@ const VERT_BASE = /* glsl */ `
 #endif`;
 const VERT_POS = /* glsl */ `
 #ifdef USE_SKINNING
-  transformed=(bindMatrixInverse*vec4(mix((lbs*vec4(transformed,1.)).xyz,dqPos(transformed),.62),1.)).xyz;
+  vec3 wP=mix((lbs*vec4(transformed,1.)).xyz,dqPos(transformed),.62);
+  #ifdef CLOTH
+  wP=drape(position,wP,normalize(dqRot(normal)));
+  #endif
+  transformed=(bindMatrixInverse*vec4(wP,1.)).xyz;
 #endif`;
-function patchVertex(s: { vertexShader: string }, extra = '', after = '') {
+function patchVertex(s: { vertexShader: string }, extra = '', after = '', cloth: [number, number] | null = null) {
   s.vertexShader = s.vertexShader
-    .replace('#include <skinning_pars_vertex>', VERT_PARS + extra)
+    .replace('#include <skinning_pars_vertex>', VERT_PARS + (cloth ? `\n#define CLOTH vec2(${cloth[0].toFixed(2)},${cloth[1].toFixed(2)})\n${DRAPE}` : '') + extra)
     .replace('#include <skinbase_vertex>', VERT_BASE)
     .replace('#include <skinnormal_vertex>', `
 #ifdef USE_SKINNING
@@ -94,27 +120,30 @@ float opening(vec3 p){ // vzdálenost od okraje rozepnutého předku
   return max(abs(p.x)-sqrt(max(r*r-z*z,0.)),(.035-p.z)*1.5); }
 float rn(vec3 p){ float v=1.-abs(2.*n3(p)-1.); return v*v; } // ostré hřebeny
 `;
-// Záhyby: paprsky z vnitřní strany kloubů, stlačené prstence u manžet, pnutí od podpaží a rozkroku.
+// Záhyby: tah od podpaží a rozkroku, nabrání v ohybu loktů a kolen, harmonika u manžet a kotníků.
 const FOLDS = /* glsl */ `
+float fd(float x){ float s=.5+.5*sin(x); return s*s*(3.-2.*s); }
 float folds(vec3 p){
-  float ax=abs(p.x), sd=step(0.,p.x), be=mix(uBend.y,uBend.x,sd), bk=mix(uBend.w,uBend.z,sd), h=0., n=n3(p*9.), m=.35+.95*n3(p*vec3(15.,15.,15.)+7.);
+  float ax=abs(p.x), sd=step(0.,p.x), be=mix(uBend.y,uBend.x,sd), bk=mix(uBend.w,uBend.z,sd), h=0.;
+  vec3 q3=p+vec3(sd*3.1,0.,0.); float w=n3(q3*6.5)-.5, w2=n3(q3*12.+5.)-.5, am=smoothstep(.28,.72,n3(q3*vec3(8.,5.5,8.)+11.));
   float arm=isArm(p);
-  if(arm>.0){ float t=armT(p), v=dot(vec2(ax,p.y)-uJe,vec2(.694,.72)), ar=atan(p.z,v);
-    h+=arm*fw(atan(t,p.z+.1)*13.+n*6.)*exp(-t*t/.0072)*(.0016+.0052*be);
-    h+=arm*fw(t*74.+n*7.+ar*1.4)*.0026*smoothstep(.07,.19,t)*uLoose;
-    h+=arm*fw(t*27.+ar*2.3+n*5.)*.0016*(1.-smoothstep(-.07,.02,t)); h+=arm*rn(vec3(t*9.+ar*.5,ar*1.6,n*1.5))*.0032*(.6+be); }
-  if(p.y>.93){ float b=1.-arm; vec2 q=vec2(uJs.x-.005-ax,p.y-1.375);
-    h+=b*fw(atan(q.y,q.x+.045)*8.+n*5.+length(q)*18.)*exp(-dot(q,q)/.013)*smoothstep(.0,.055,length(q))*.0036;
-    h+=b*fw(p.y*66.+n*8.+p.x*9.)*exp(-pow((p.y-1.045)/.062,2.))*(.0026+.006*uWaist.x)*uLoose;
-    h+=b*(rn(vec3(p.x*7.+p.y*6.*sign(p.x),p.y*5.,p.z*7.))*.0044+rn(vec3(p.x*15.-p.y*9.*sign(p.x),p.y*8.,p.z*15.))*.0024*(.6+uWaist.x));
-    h+=b*fw(p.y*30.+atan(p.x,p.z)*(uWaist.y>0.?2.4:-2.4)+n*5.)*(.0009+.0042*min(abs(uWaist.y),.8))*smoothstep(1.42,1.25,p.y); }
-  else { float dy=p.y-.505; vec2 q=vec2(ax,p.y-.885);
-    h+=fw(atan(dy,-p.z+.11)*13.+n*6.+sd*2.)*exp(-dy*dy/.0085)*(.0014+.006*bk)*smoothstep(-.09,-.0,.0-p.z+.03);
-    h+=fw(dy*48.+n*7.+ax*20.)*exp(-dy*dy/.006)*.0016*smoothstep(-.02,.05,p.z);
-    h+=fw(p.y*78.+n*9.+atan(p.z,ax-.1)*1.3)*smoothstep(.31,.12,p.y)*.0056*uLoose;
-    h+=fw(atan(q.y-.03,q.x+.03)*8.+n*5.+length(q)*16.)*exp(-dot(q,q)/.0135)*smoothstep(0.,.05,length(q))*(.003+.003*bk);
-    h+=rn(vec3(p.x*10.+p.y*3.,p.y*4.,p.z*10.+p.y*2.))*.0042+rn(vec3(p.x*20.-p.y*6.,p.y*8.,p.z*20.+p.y*5.))*.0022*(.5+bk); }
-  return h*m; }
+  if(arm>0.){ float t=armT(p), v=dot(vec2(ax,p.y)-uJe,vec2(.694,.72)), ar=atan(p.z,v), hh;
+    hh=fd(atan(t,p.z+.1)*12.+w*9.)*exp(-t*t/.0068)*(.0012+.0062*be)*(.55+.45*am);
+    hh+=fd(t*42.+ar+w*13.)*.0034*am*smoothstep(-.2,-.08,t);
+    hh+=fd(t*82.+w*13.+w2*5.+sin(ar)*1.3)*.0034*smoothstep(.1,.2,t)*uLoose;
+    h+=arm*hh; }
+  if(p.y>.93){ float b=1.-arm; vec2 q=vec2(uJs.x-.01-ax,p.y-1.385); float r2=dot(q,q);
+    h+=b*fd(dot(q,vec2(.8,.6))*88.+w*8.)*exp(-r2/.017)*smoothstep(.0,.05,length(q))*smoothstep(.03,-.05,q.y)*.0044;
+    h+=b*fd(p.y*70.+w*15.+w2*5.+sin(atan(p.x,p.z)*2.)*1.6)*exp(-pow((p.y-1.035)/.05,2.))*(.0034+.006*uWaist.x)*uLoose;
+    h+=b*fd(ax*36.+p.y*13.+w*13.)*.0034*am*smoothstep(1.4,1.2,p.y);
+    h+=b*fd(p.y*30.+atan(p.x,p.z)*(uWaist.y>0.?2.:-2.)+w*8.)*(.0042*min(abs(uWaist.y),.8))*smoothstep(1.42,1.25,p.y); }
+  else { float dy=p.y-.505, an=atan(p.z,ax-.1); vec2 q=vec2(ax,p.y-.875);
+    h+=fd(atan(dy,-p.z+.11)*12.+w*9.+sd*2.)*exp(-dy*dy/.0085)*(.0012+.0066*bk)*smoothstep(-.06,.0,.03-p.z);
+    h+=fd(dy*50.+w*12.+sin(an)*1.2)*exp(-dy*dy/.006)*.002*smoothstep(-.02,.05,p.z);
+    h+=fd(p.y*88.+w*14.+w2*6.+sin(an+sd)*1.7)*smoothstep(.3,.13,p.y)*.0056*uLoose;
+    h+=fd(dot(q,vec2(-.55,.83))*92.+w*8.)*exp(-dot(q,q)/.012)*smoothstep(0.,.05,length(q))*(.0038+.003*bk);
+    h+=fd(an*2.+p.y*19.+w*13.)*.0036*am*smoothstep(.9,.76,p.y); }
+  return h; }
 `;
 const MICRO: Record<MatKind, string> = {
   cotton: '(sin(p.y*2600.)*sin((p.x+p.z)*2600.))*.00012*lod(800.)+n3(p*300.)*.0004*lod(300.)',
@@ -253,7 +282,7 @@ export function bodyMaterial(kind: MatKind, pat: Pat, o: Paint, U: BodyU, extra:
       uK: { value: o.k ?? 0 }, uFx: { value: extra.fx }, uScalp: { value: extra.scalp }, uLoose: { value: kind === 'leather' ? 0.7 : 1 }, uTex: { value: o.tex ?? null },
     });
     patchVertex(s, `varying vec3 vRest; attribute float ao; varying float vAo; ${lock ? 'attribute vec3 tan; attribute vec2 tip; varying vec3 vTan; varying float vTip, vRnd;' : ''}`,
-      `vRest=position; vAo=ao; ${lock ? 'vTip=tip.x; vRnd=tip.y; vTan=(modelViewMatrix*bindMatrixInverse*vec4(dqRot(tan),0.)).xyz;' : ''}`);
+      `vRest=position; vAo=ao; ${lock ? 'vTip=tip.x; vRnd=tip.y; vTan=(modelViewMatrix*bindMatrixInverse*vec4(dqRot(tan),0.)).xyz;' : ''}`, clothOf(kind, pat));
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>
         varying vec3 vRest; varying float vAo; ${lock ? 'varying vec3 vTan; varying float vTip, vRnd;' : ''}
@@ -267,7 +296,7 @@ export function bodyMaterial(kind: MatKind, pat: Pat, o: Paint, U: BodyU, extra:
           ${P.paint}
           ${hasTex ? 'if(uOpen.x<=0.||p.z<0.){ vec2 uv=vec2(p.x*(p.z>0.?1.:-1.)/.21+.5,(p.y-1.255)/.21+.5); if(uv.x>0.&&uv.x<1.&&uv.y>0.&&uv.y<1.&&(uOpen.x>0.?p.z<-.02:p.z>.02)){ vec4 d=texture2D(uTex,uv); d.a*=.82+.18*n3(p*140.); c=mix(c,d.rgb,d.a); } }' : ''}
           ${lock || pat === 'head' ? '' : 'c*=mix(.86,1.1,fbm3(p*13.));'}
-          ${cloth ? 'c*=mix(.66,1.08,smoothstep(-.001,.011,gH));' : ''}
+          ${cloth ? 'c*=mix(.74,1.06,smoothstep(-.001,.01,gH));' : ''}
           ${lock ? '' : `float dm=smoothstep(.62-.26*uDirt,.86-.2*uDirt,fbm3(p*vec3(8.,6.,8.)+3.))*step(.02,uDirt); c=mix(c,vec3(.075,.06,.045)*(.7+.6*n3(p*70.)),dm*${kind === 'skin' ? '.3' : '.5'}); ro=mix(ro,.95,dm*.6);`}
           diffuseColor.rgb=c*mix(.5,1.,vAo)*mix(1.,${kind === 'skin' ? '.93' : '.66'},uWet); gRo=ro; gMe=me; }`)
       .replace('#include <roughnessmap_fragment>', `float roughnessFactor=clamp(gRo*mix(1.,${kind === 'skin' ? '.72' : '.6'},uWet)${kind === 'skin' ? '-uSweat*.16*n3(vRest*55.)' : ''}+(fbm3(vRest*12.)-.5)*.16,.09,1.);`)
@@ -296,10 +325,10 @@ export function bodyMaterial(kind: MatKind, pat: Pat, o: Paint, U: BodyU, extra:
   return m;
 }
 /** Stín musí ohýbat síť stejně jako obraz. */
-export function bodyDepth(U: BodyU): THREE.MeshDepthMaterial {
+export function bodyDepth(U: BodyU, cloth: [number, number] | null = null): THREE.MeshDepthMaterial {
   const m = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
-  m.onBeforeCompile = (s) => { Object.assign(s.uniforms, U); patchVertex(s); };
-  m.customProgramCacheKey = () => 'bodydepth';
+  m.onBeforeCompile = (s) => { Object.assign(s.uniforms, U); patchVertex(s, '', '', cloth); };
+  m.customProgramCacheKey = () => `bodydepth${cloth ?? ''}`;
   return m;
 }
 

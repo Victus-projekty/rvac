@@ -271,13 +271,19 @@ export class Animator {
     const cur = this.cur, vel = this.vel, n2 = Math.max(1, Math.ceil(dt / 0.0035)), h2 = dt / n2;
     for (let i = 0; i < C.N; i++) {
       const hit = tg.k > 50 ? 0.82 : 1, w = tg.k * (i < C.tr ? 1.75 * hit : i < C.hd ? 1.7 * hit : i < C.L ? 1.35 : i < C.eL ? 1.75 : 1.8), z = i < C.tr ? 0.86 : i < C.L ? 0.74 : i < C.eL ? 0.76 : 1;
-      let x = cur[i], v = vel[i];
-      for (let s2 = 0; s2 < n2; s2++) { v += (w * w * (T[i] - x) - 2 * z * w * v) * h2; x += v * h2; }
+      const vm = i < 3 ? 5.5 : i === 4 ? 1e3 : i < C.hd ? 13 : i < C.L ? 16 : 1e3; let x = cur[i], v = vel[i]; // trup a hlava mají strop rychlosti, ať sebou neškubnou
+      for (let s2 = 0; s2 < n2; s2++) { v += (w * w * (T[i] - x) - 2 * z * w * v) * h2; v = v > vm ? vm : v < -vm ? -vm : v; x += v * h2; }
       cur[i] = x; vel[i] = v;
     }
     if (f.state === 'getup') this.yawOff *= Math.exp(-dt * (f.t < f.dur * 0.3 ? 1 : 9)); else this.yawOff *= Math.exp(-dt * 21);
     this.moveFeet(f, dt, !tg.feet ? 0 : (f.state === 'attack' && Math.hypot(f.vx, f.vz) < 3.2 && f.y < 0.02) || f.state === 'grab' || f.state === 'throw' || f.state === 'taunt' ? 1 : 2);
     this.pickLook(f, dt);
+    { // natažení za ranou nabíhá i mizí plynule, i když soupeř mezitím odletí
+      const n = this.aim, s2 = this.aimS; if (n) { if (s2.w < 0.02 || s2.limb !== n.limb) { s2.p.copy(n.p); s2.w = s2.limb === n.limb ? s2.w : 0; } else s2.p.lerp(n.p, Math.min(1, dt * 30)); s2.limb = n.limb; }
+      s2.w += clamp((n ? n.w : 0) - s2.w, -dt * 9, dt * 17);
+      const d = Math.hypot(s2.p.x - f.x, s2.p.z - f.z) / this.body.scale, want = clamp(d - (s2.limb.startsWith('foot') ? 1.08 : 0.88), 0, 0.32) * s2.w;
+      this.reach += clamp(want - this.reach, -dt * 3.2, dt * 5);
+    }
     root.position.set(f.x, f.y + groundY, f.z);
     root.rotation.set(0, this.yaw + this.yawOff, 0);
     this.apply(f);
@@ -410,7 +416,7 @@ export class Animator {
     gp[0].set(c[0] + G.sway + clamp(A.hip.p.x, -0.12, 0.12), hipY, c[2] + clamp(A.hip.p.z, -0.16, 0.12));
     gq[0].setFromEuler(e1.set(c[3] + S.lean * 0.6 + S.px * 0.25, c[4] + G.yaw, c[5] - S.leanS * 0.5 + S.pz * 0.25 + G.roll));
     // na dálku se tělo za ranou natáhne
-    const am = this.aim; if (am && am.w > 0) { const d = Math.hypot(am.p.x - f.x, am.p.z - f.z) / this.body.scale; gp[0].z += clamp(d - (am.limb.startsWith('foot') ? 1.12 : 0.93), 0, 0.24) * am.w; }
+    gp[0].z += this.reach;
     // když noha nedosáhne, pánev klesne
     let drop = 0;
     for (const i of [0, 1]) {
@@ -474,10 +480,10 @@ export class Animator {
     for (let i = 1; i < 17; i++) bones[i].quaternion.copy(q1.copy(gq[PAR[i]]).invert()).multiply(gq[i]);
     void f;
   }
-  shOff = [V(), V()];
+  shOff = [V(), V()]; reach = 0; aimS: Aim = { limb: 'handR', p: V(), w: 0 };
   /** Přitáhne letící končetinu k místu zásahu, ať rána opravdu dosedne. */
   private pull(f: Fighter, limb: Aim['limb'], t: THREE.Vector3) {
-    const a = this.aim; if (!a || a.limb !== limb || a.w <= 0) return;
+    const a = this.aimS; if (a.limb !== limb || a.w <= 0.001) return;
     const s = this.body.scale, dx = a.p.x - f.x, dz = a.p.z - f.z, c = Math.cos(this.yaw + this.yawOff), n = Math.sin(this.yaw + this.yawOff);
     V1.set((dx * c - dz * n) / s, (a.p.y - f.y) / s, (dx * n + dz * c) / s).sub(t);
     if (V1.length() > 0.5) V1.setLength(0.5); t.addScaledVector(V1, a.w);

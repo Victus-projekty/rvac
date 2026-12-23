@@ -12,7 +12,7 @@ export interface World {
   key: { dir: THREE.Vector3; color: string; power: number }; rim: { dir: THREE.Vector3; color: string; power: number };
   hemi: { sky: string; ground: string; power: number }; fog: { color: string; near: number; far: number };
   env: THREE.Scene; envPower: number; exposure: number; bloom: number; wet: number; grade: { lift: string; gain: string; sat: number };
-  floor: THREE.Mesh; back: number; update(t: number, dt: number, cam: number): void; rain: boolean; motes: string;
+  floor: THREE.Mesh; back: number; water: string; update(t: number, dt: number, cam: number): void; rain: boolean; motes: string;
   dispose(): void;
 }
 type RND = () => number;
@@ -205,7 +205,7 @@ function station(L: number): World {
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(L + 40, 6.2).rotateX(-Math.PI / 2).translate(L / 2, 0, 0.05)); floorUV(floor, 2.6);
   let next = 5;
   return {
-    group: b.done(), lamps, junk, floor, back: -2.35, rain: false, motes: '#9fb8dc',
+    group: b.done(), lamps, junk, floor, back: -2.35, rain: false, water: '#b8cdf0', motes: '#9fb8dc',
     key: { dir: new THREE.Vector3(-0.35, 1, 0.55), color: '#cfe0ff', power: 1.5 }, rim: { dir: new THREE.Vector3(0.6, 0.55, -1), color: '#5f9bff', power: 2.1 },
     hemi: { sky: '#51648c', ground: '#2b2a30', power: 0.85 }, fog: { color: '#141d31', near: 14, far: 62 }, exposure: 1.15, bloom: 0.42, wet: 0.75, grade: { lift: '#060a16', gain: '#f4f8ff', sat: 1.08 },
     env: envScene('#0a1226', '#24344f', '#15161c', [['#cfe4ff', 9, [-6, 9, 0], [5, 0.4, 1]], ['#cfe4ff', 9, [6, 9, 0], [5, 0.4, 1]], ['#ffb265', 5, [0, 2, -15], [8, 3, 0.4]], ['#6fb4ff', 3, [14, 4, -6], [0.4, 5, 5]]]), envPower: 0.75,
@@ -261,7 +261,7 @@ function docks(L: number): World {
   const dome = skyDome([[0, '#03090d'], [0.45, '#0a2029'], [0.7, '#1b4450'], [1, '#4a5f5c']], undefined, 60); b.group.add(dome);
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(L + 40, 6.4).rotateX(-Math.PI / 2).translate(L / 2, 0, -0.2)); floorUV(floor, 3.4);
   return {
-    group: b.done(), lamps, junk, floor, back: -2.65, rain: true, motes: '#ffb870',
+    group: b.done(), lamps, junk, floor, back: -2.65, rain: true, water: '#b4dce4', motes: '#ffb870',
     key: { dir: new THREE.Vector3(0.3, 1, 0.6), color: '#ffcf9a', power: 1.35 }, rim: { dir: new THREE.Vector3(-0.7, 0.5, -1), color: '#4fd0e0', power: 2.3 },
     hemi: { sky: '#3f7480', ground: '#33291e', power: 0.85 }, fog: { color: '#12303a', near: 13, far: 58 }, exposure: 1.15, bloom: 0.5, wet: 1, grade: { lift: '#04100f', gain: '#fff4e4', sat: 1.12 },
     env: envScene('#071920', '#1f454e', '#17120d', [['#ffab55', 14, [-7, 10, 2], [2, 0.4, 2]], ['#ffab55', 14, [7, 10, 2], [2, 0.4, 2]], ['#5fdcf0', 3, [0, 4, -16], [14, 3, 0.4]]]), envPower: 0.85,
@@ -316,7 +316,7 @@ function market(L: number): World {
   const dome = skyDome([[0, '#0b0a1c'], [0.4, '#2a1838'], [0.68, '#6b3040'], [1, '#b8623a']], undefined, 80); b.group.add(dome);
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(L + 40, 6.6).rotateX(-Math.PI / 2).translate(L / 2, 0, 0)); floorUV(floor, 1.7);
   return {
-    group: b.done(), lamps, junk, floor, back: -2.25, rain: false, motes: '#ffd9a0',
+    group: b.done(), lamps, junk, floor, back: -2.25, rain: false, water: '#f0cfa8', motes: '#ffd9a0',
     key: { dir: new THREE.Vector3(-0.3, 1, 0.65), color: '#ffd9ae', power: 1.7 }, rim: { dir: new THREE.Vector3(0.7, 0.5, -1), color: '#c86aff', power: 1.7 },
     hemi: { sky: '#7a5a80', ground: '#4a3424', power: 0.95 }, fog: { color: '#3a1f33', near: 15, far: 60 }, exposure: 1.1, bloom: 0.48, wet: 0.55, grade: { lift: '#0c0612', gain: '#fff2e2', sat: 1.14 },
     env: envScene('#1c1230', '#5a3340', '#2a1c14', [['#ffcf8a', 9, [-6, 8, 1], [4, 0.4, 1]], ['#ffcf8a', 9, [6, 8, 1], [4, 0.4, 1]], ['#ff7a4a', 4, [0, 3, -15], [16, 2, 0.4]], ['#c060ff', 3, [14, 4, -5], [0.4, 3, 5]]]), envPower: 0.8,
@@ -360,7 +360,7 @@ function roof(L: number): World {
   const sun = halo(b, 0, 7, -60, 42, '#ffb060', 0.9);
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(L + 40, 5.8).rotateX(-Math.PI / 2).translate(L / 2, 0, 0)); floorUV(floor, 3);
   return {
-    group: b.done(), lamps, junk, floor, back: -2.6, rain: false, motes: '#ffe0b0',
+    group: b.done(), lamps, junk, floor, back: -2.6, rain: false, water: '#f4c4ac', motes: '#ffe0b0',
     key: { dir: new THREE.Vector3(0.75, 0.62, 0.35), color: '#ffc48a', power: 3.1 }, rim: { dir: new THREE.Vector3(0.45, 0.4, -1), color: '#ff9a5a', power: 3.2 },
     hemi: { sky: '#8c86c0', ground: '#6a4a40', power: 1.1 }, fog: { color: '#d08a72', near: 20, far: 95 }, exposure: 1.0, bloom: 0.36, wet: 0.35, grade: { lift: '#100818', gain: '#fff0e0', sat: 1.1 },
     env: envScene('#4a5a96', '#d88a6a', '#4a3430', [['#ffd9a0', 12, [9, 5, -14], [5, 4, 0.4]], ['#8a9ae0', 2, [-8, 9, 6], [6, 0.4, 5]]]), envPower: 0.85,
