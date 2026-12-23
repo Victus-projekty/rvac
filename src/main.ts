@@ -1,308 +1,179 @@
-// Rváč – obrazovky, vstup (klávesnice, gamepad, dotyk), herní smyčka, ukládání.
+// Rváč – obrazovky, vstup, herní smyčka, ukládání.
+import { isMuted, pauseAudio, playMusic, setHeat, setSlow, sfx, toggleMute, unlockAudio } from './audio.ts';
+import { continueGame, newGame, update, type Game, type Input } from './game.ts';
+import { banner, clearBanner, hudEvent, hudReset, hudUpdate, showHud, tip } from './hud.ts';
+import { loadPhysics } from './physics.ts';
+import { QUALITY, Renderer } from './render.ts';
+import { STAGES } from './stages.ts';
 
-import { isMuted, playMusic, sfx, toggleMute, unlockAudio } from './audio.ts';
-import { H, W, continueGame, newGame, update, type Game, type Input } from './game.ts';
-import { HERO_PAL, ENEMIES, STAGES } from './stages.ts';
-import { FIG, dim, drawBackground, drawFigure, drawHud, drawWorld, idlePose, logo, postFx, renderScale, setHeroPal, setRenderScale, stageBanner, text } from './render.ts';
+const $ = (id: string) => document.getElementById(id)!;
+const canvas = $('screen') as HTMLCanvasElement;
+const store = { get: (k: string) => { try { return localStorage.getItem('rvac.' + k); } catch { return null; } }, set: (k: string, v: string) => { try { localStorage.setItem('rvac.' + k, v); } catch { /* soukromé okno */ } } };
+let best = Number(store.get('best') ?? 0), reached = Math.min(3, Number(store.get('stage') ?? 0));
+const isTouch = matchMedia('(pointer: coarse)').matches || (navigator.maxTouchPoints > 0 && !matchMedia('(pointer: fine)').matches);
+document.body.classList.toggle('touch', isTouch);
 
-setHeroPal(HERO_PAL);
+type Screen = 'load' | 'title' | 'play';
+let screen: Screen = 'load', game: Game | null = null, paused = false, menuOn = false, demoT = 0;
 
-const canvas = document.getElementById('screen') as HTMLCanvasElement;
-const ctx = canvas.getContext('2d')!;
-
-const BEST_KEY = 'rvac.best';
-const STAGE_KEY = 'rvac.stage';
-let best = Number(localStorage.getItem(BEST_KEY) ?? 0);
-let reached = Number(localStorage.getItem(STAGE_KEY) ?? 0);
-
-type Screen = 'title' | 'play';
-let screen: Screen = 'title';
-let game: Game | null = null;
-let paused = false;
-let titleT = 0;
-let menuSel = 0;
-
-// ── vstup ─────────────────────────────────────────────────────────
-const held = { left: false, right: false, up: false, down: false };
-const press = { punch: false, kick: false, jump: false, start: false, pause: false, up: false, down: false };
-const touchDir = { x: 0, y: 0 };
-
-const keyDir: Record<string, keyof typeof held> = {
-  ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right',
-  ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down',
-};
-const keyAct: Record<string, 'punch' | 'kick' | 'jump'> = {
-  KeyJ: 'punch', KeyZ: 'punch', KeyY: 'punch',
-  KeyK: 'kick', KeyX: 'kick',
-  KeyL: 'jump', KeyC: 'jump', Space: 'jump',
-};
-
-window.addEventListener('keydown', (e) => {
+// ── vstup ──
+const held = new Set<string>();
+const edge = { punch: false, kick: false, jump: false, dodge: false, special: false };
+type Act = keyof typeof edge;
+const stickDir = { x: 0, y: 0 };
+const hold = { block: false, dodge: false };
+const DIR: Record<string, string> = { ArrowLeft: 'l', KeyA: 'l', ArrowRight: 'r', KeyD: 'r', ArrowUp: 'u', KeyW: 'u', ArrowDown: 'd', KeyS: 'd' };
+const ACT: Record<string, Act | 'block'> = { KeyJ: 'punch', KeyZ: 'punch', KeyY: 'punch', KeyK: 'kick', KeyX: 'kick', Space: 'jump', KeyC: 'jump', ShiftLeft: 'dodge', ShiftRight: 'dodge', KeyL: 'block', KeyV: 'block', KeyI: 'special', KeyF: 'special' };
+addEventListener('keydown', (e) => {
   unlockAudio();
-  const d = keyDir[e.code];
-  if (d) {
-    if (!held[d] && (d === 'up' || d === 'down')) press[d] = true;
-    held[d] = true;
-    e.preventDefault();
-  }
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const d = DIR[e.code], a = ACT[e.code];
+  if (d || a) e.preventDefault();
+  if (menuOn) { if (!e.repeat || d) { if (d === 'u') menuMove(-1); if (d === 'd') menuMove(1); } if (!e.repeat && (e.code === 'Enter' || e.code === 'NumpadEnter' || a === 'punch' || a === 'jump')) { e.preventDefault(); menuPick(); } if (!e.repeat && (e.code === 'Escape' || e.code === 'KeyP')) menuBack(); if (d) held.add(d); if (e.code === 'KeyM') toggleMute(); return; }
+  if (d) held.add(d);
   if (e.repeat) return;
-  const a = keyAct[e.code];
-  if (a) { press[a] = true; e.preventDefault(); }
-  if (e.code === 'Enter' || e.code === 'NumpadEnter') press.start = true;
-  if (e.code === 'Escape' || e.code === 'KeyP') press.pause = true;
+  if (a === 'block') hold.block = true; else if (a) { edge[a] = true; if (a === 'dodge') hold.dodge = true; }
+  if (e.code === 'Escape' || e.code === 'KeyP') pause();
   if (e.code === 'KeyM') toggleMute();
 });
-window.addEventListener('keyup', (e) => {
-  const d = keyDir[e.code];
-  if (d) held[d] = false;
-});
-window.addEventListener('blur', () => {
-  held.left = held.right = held.up = held.down = false;
-  if (screen === 'play') paused = true;
-});
-
-// dotyk: levý palec = virtuální páčka, vpravo tři tlačítka
-const isTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
-if (isTouch) document.body.classList.add('touch');
-const stick = document.getElementById('stick');
-const knob = document.getElementById('knob');
-if (stick && knob) {
-  let pid = -1;
-  const move = (e: PointerEvent) => {
-    const r = stick.getBoundingClientRect();
-    const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
-    let dx = (e.clientX - cx) / (r.width / 2), dy = (e.clientY - cy) / (r.height / 2);
-    const len = Math.hypot(dx, dy);
-    if (len > 1) { dx /= len; dy /= len; }
-    knob.style.transform = `translate(${dx * 28}px, ${dy * 28}px)`;
-    const prevY = touchDir.y;
-    touchDir.x = Math.abs(dx) > 0.35 ? Math.sign(dx) : 0;
-    touchDir.y = Math.abs(dy) > 0.4 ? Math.sign(dy) : 0;
-    if (touchDir.y !== prevY && touchDir.y < 0) press.up = true;
-    if (touchDir.y !== prevY && touchDir.y > 0) press.down = true;
-  };
-  const end = (e: PointerEvent) => {
-    if (e.pointerId !== pid) return;
-    pid = -1;
-    touchDir.x = touchDir.y = 0;
-    knob.style.transform = '';
-  };
-  stick.addEventListener('pointerdown', (e) => { e.preventDefault(); unlockAudio(); pid = e.pointerId; stick.setPointerCapture(pid); move(e); });
-  stick.addEventListener('pointermove', (e) => { if (e.pointerId === pid) move(e); });
-  stick.addEventListener('pointerup', end);
-  stick.addEventListener('pointercancel', end);
-}
-document.querySelectorAll<HTMLElement>('.tb').forEach((el) => {
-  const k = el.dataset.k as 'punch' | 'kick' | 'jump' | 'pause';
-  el.addEventListener('pointerdown', (e) => {
-    e.preventDefault();
-    unlockAudio();
-    el.classList.add('on');
-    press[k] = true;
-    if (screen === 'title' && k !== 'pause') press.start = true;
+addEventListener('keyup', (e) => { const d = DIR[e.code], a = ACT[e.code]; if (d) held.delete(d); if (a === 'block') hold.block = false; if (a === 'dodge') hold.dodge = false; });
+const release = () => { held.clear(); hold.block = hold.dodge = false; stickDir.x = stickDir.y = 0; };
+addEventListener('blur', () => { release(); if (!robot && screen === 'play' && !menuOn) pause(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && screen === 'play' && !menuOn) pause(); });
+{
+  const st = $('stick'), kn = $('knob'); let id = -1;
+  const mv = (e: PointerEvent) => { const r = st.getBoundingClientRect(); let x = (e.clientX - r.left - r.width / 2) / (r.width / 2), y = (e.clientY - r.top - r.height / 2) / (r.height / 2); const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; } kn.style.transform = `translate(${x * 36}px,${y * 36}px)`; stickDir.x = l > 0.22 ? x : 0; stickDir.y = l > 0.22 ? y : 0; };
+  const up = (e: PointerEvent) => { if (e.pointerId !== id) return; id = -1; stickDir.x = stickDir.y = 0; kn.style.transform = ''; };
+  st.addEventListener('pointerdown', (e) => { e.preventDefault(); unlockAudio(); id = e.pointerId; st.setPointerCapture(id); mv(e); }); st.addEventListener('pointermove', (e) => { if (e.pointerId === id) mv(e); }); st.addEventListener('pointerup', up); st.addEventListener('pointercancel', up);
+  document.querySelectorAll<HTMLElement>('.tb').forEach((b) => {
+    const k = b.dataset.k!;
+    b.addEventListener('pointerdown', (e) => { e.preventDefault(); unlockAudio(); b.classList.add('on'); b.setPointerCapture(e.pointerId); if (k === 'pause') pause(); else if (k === 'block') hold.block = true; else { edge[k as Act] = true; if (k === 'dodge') hold.dodge = true; } });
+    const off = () => { b.classList.remove('on'); if (k === 'block') hold.block = false; if (k === 'dodge') hold.dodge = false; };
+    b.addEventListener('pointerup', off); b.addEventListener('pointercancel', off); b.addEventListener('contextmenu', (e) => e.preventDefault());
   });
-  const off = (e: Event) => { e.preventDefault(); el.classList.remove('on'); };
-  el.addEventListener('pointerup', off);
-  el.addEventListener('pointercancel', off);
-  el.addEventListener('pointerleave', off);
-});
-canvas.addEventListener('pointerdown', () => { unlockAudio(); if (screen !== 'play' || game?.phase === 'over' || game?.phase === 'win') press.start = true; });
-
-// gamepad
-let padPrev: boolean[] = [];
-function readPad(): { x: number; y: number } {
-  const pads = navigator.getGamepads ? navigator.getGamepads() : [];
-  const p = pads && Array.from(pads).find((x) => x);
-  if (!p) return { x: 0, y: 0 };
-  const b = p.buttons.map((x) => x.pressed);
-  const edge = (i: number) => b[i] && !padPrev[i];
-  if (edge(2)) press.punch = true; // X / □
-  if (edge(3) || edge(1)) press.kick = true; // Y / B
-  if (edge(0)) press.jump = true; // A
-  if (edge(9)) { press.start = true; if (screen === 'play') press.pause = true; }
-  if (edge(12)) press.up = true;
-  if (edge(13)) press.down = true;
+}
+canvas.addEventListener('pointerdown', () => unlockAudio());
+let padPrev: boolean[] = [], padHold = { block: false, dodge: false }, padDir = { x: 0, y: 0 };
+function readPad() {
+  const p = Array.from(navigator.getGamepads?.() ?? []).find((q) => q); padDir = { x: 0, y: 0 }; padHold = { block: false, dodge: false }; if (!p) return;
+  const b = p.buttons.map((q) => q.pressed), hit = (i: number) => b[i] && !padPrev[i], ax = p.axes[0] ?? 0, ay = p.axes[1] ?? 0;
+  padDir = { x: b[14] ? -1 : b[15] ? 1 : Math.abs(ax) > 0.22 ? ax : 0, y: b[12] ? -1 : b[13] ? 1 : Math.abs(ay) > 0.22 ? ay : 0 };
+  if (menuOn) { if (hit(12)) menuMove(-1); if (hit(13)) menuMove(1); if (hit(0) || hit(9)) menuPick(); else if (hit(1)) menuBack(); } else { if (hit(2)) edge.punch = true; if (hit(3)) edge.kick = true; if (hit(0)) edge.jump = true; if (hit(1) || hit(7)) edge.dodge = true; if (hit(5)) edge.special = true; if (hit(9)) pause(); padHold = { block: !!(b[4] || b[6]), dodge: !!(b[1] || b[7]) }; }
   padPrev = b;
-  const ax = p.axes[0] ?? 0, ay = p.axes[1] ?? 0;
-  return {
-    x: b[14] ? -1 : b[15] ? 1 : Math.abs(ax) > 0.4 ? Math.sign(ax) : 0,
-    y: b[12] ? -1 : b[13] ? 1 : Math.abs(ay) > 0.4 ? Math.sign(ay) : 0,
-  };
 }
-
+let frozenDbg = false;
+let robot: ((g: Game) => Input) | null = null;
 function takeInput(): Input {
-  const pad = readPad();
-  const x = (held.right ? 1 : 0) - (held.left ? 1 : 0) || touchDir.x || pad.x;
-  const y = (held.down ? 1 : 0) - (held.up ? 1 : 0) || touchDir.y || pad.y;
-  return { x, y, punch: press.punch, kick: press.kick, jump: press.jump };
+  if (robot && game) return robot(game);
+  const x = (held.has('r') ? 1 : 0) - (held.has('l') ? 1 : 0) || stickDir.x || padDir.x, y = (held.has('d') ? 1 : 0) - (held.has('u') ? 1 : 0) || stickDir.y || padDir.y;
+  const i: Input = { x, y, ...edge, block: hold.block || padHold.block, run: hold.dodge || padHold.dodge };
+  edge.punch = edge.kick = edge.jump = edge.dodge = edge.special = false;
+  return i;
 }
 
-function clearPress() {
-  press.punch = press.kick = press.jump = press.start = press.pause = press.up = press.down = false;
+// ── nabídky ──
+interface Item { t: string; s?: string; f: () => void }
+let items: Item[] = [], sel = 0, back: (() => void) | null = null;
+function menu(html: string, list: Item[], o: { full?: boolean; back?: () => void; keep?: number } = {}) {
+  const m = $('menu'); items = list; sel = Math.min(o.keep ?? 0, list.length - 1); back = o.back ?? null; menuOn = true;
+  m.className = 'on' + (o.full ? ' full' : ''); m.innerHTML = html; const n = document.createElement('nav');
+  list.forEach((it, i) => { const b = document.createElement('button'); b.textContent = it.t; if (it.s) { const s = document.createElement('small'); s.textContent = it.s; b.append(s); } b.addEventListener('pointerenter', () => { sel = i; mark(); }); b.addEventListener('click', () => { unlockAudio(); sel = i; menuPick(); }); n.append(b); });
+  m.append(n); mark(); document.body.classList.remove('play');
+}
+const mark = () => $('menu').querySelectorAll('nav button').forEach((b, i) => b.classList.toggle('sel', i === sel));
+function menuMove(d: number) { sel = (sel + d + items.length) % items.length; mark(); sfx('ui'); }
+function menuPick() { sfx('ui'); items[sel]?.f(); }
+function menuBack() { back?.(); }
+function closeMenu() { menuOn = false; $('menu').className = ''; if (screen === 'play') document.body.classList.add('play'); }
+
+const MOVES_HTML = () => `<ul class="moves">${(isTouch
+  ? [['ÚDER ×4', 'řada úderů'], ['KOP ×3', 'řada kopů'], ['ÚDER, KOP', 'podmet'], ['ÚDER ×2, KOP', 'zvedák do vzduchu'], ['ÚDER ×3, KOP', 'kop stranou'], ['ÚHYB', 'na poslední chvíli zpomalí čas'], ['ÚHYB podržet', 'běh, z něj výpad nebo skokový kop'], ['KRYT', 'těsně před ranou ji odrazí'], ['KRYT + ÚDER', 'chytit, pak ÚDER koleno, KOP hod'], ['FURIE', 'stojí půl žlutého ukazatele']]
+  : [['<kbd>J</kbd> ×4', 'řada úderů'], ['<kbd>K</kbd> ×3', 'řada kopů'], ['<kbd>J</kbd> <kbd>K</kbd>', 'podmet'], ['<kbd>J</kbd> <kbd>J</kbd> <kbd>K</kbd>', 'zvedák do vzduchu'], ['<kbd>J</kbd> <kbd>J</kbd> <kbd>J</kbd> <kbd>K</kbd>', 'kop stranou'], ['<kbd>mezerník</kbd>', 'skok, ve vzduchu úder nebo kop'], ['<kbd>Shift</kbd>', 'úhyb, na poslední chvíli zpomalí čas'], ['<kbd>Shift</kbd> podržet', 'běh, z něj výpad nebo skokový kop'], ['<kbd>L</kbd>', 'kryt, těsně před ranou ji odrazí'], ['<kbd>L</kbd> + <kbd>J</kbd>', 'chytit, pak <kbd>J</kbd> koleno, <kbd>K</kbd> hod'], ['<kbd>I</kbd>', 'furie, stojí půl žlutého ukazatele'], ['<kbd>M</kbd> <kbd>Esc</kbd>', 'zvuk, pauza']]
+).map(([a, b]) => `<li><b>${a}</b> ${b}</li>`).join('')}</ul>`;
+const optItems = (again: (k: number) => void, at: number): Item[] => [
+  { t: 'Zvuk', s: isMuted() ? 'vypnutý' : 'zapnutý', f: () => { toggleMute(); again(at); } },
+  { t: 'Grafika', s: QUALITY[R.qi].name, f: () => { R.auto = false; R.setQuality((R.qi + 1) % 3); store.set('q', String(R.qi)); again(at + 1); } },
+];
+function titleMenu(keep = 0) {
+  const list: Item[] = [{ t: 'Nová hra', f: () => void start(0) }];
+  if (reached > 0) list.unshift({ t: 'Pokračovat', s: `${reached + 1}. ${STAGES[reached].name}`, f: () => void start(reached) });
+  list.push({ t: 'Ovládání', f: () => menu(`<h2>Ovládání</h2>${MOVES_HTML()}`, [{ t: 'Zpět', f: () => titleMenu() }], { full: true, back: () => titleMenu() }) });
+  menu(`<h1>RVÁ<em>Č</em></h1><p>Baronův gang ovládl čtyři čtvrti. Vojta s tím dnes v noci skončí.</p>${best ? `<div class="best">Rekord ${best.toLocaleString('cs-CZ')}</div>` : ''}`, [...list, ...optItems(titleMenu, list.length)], { keep });
+}
+function pause(keep = 0) {
+  if (!game || screen !== 'play' || (game.phase !== 'play' && game.phase !== 'intro')) return;
+  paused = true; release(); pauseAudio(true);
+  const go = () => { paused = false; pauseAudio(false); closeMenu(); };
+  menu(`<h2>Pauza</h2>${MOVES_HTML()}`, [{ t: 'Pokračovat', f: go }, ...optItems((k) => pause(k), 1), { t: 'Do nabídky', f: () => void toTitle() }], { full: true, back: go, keep });
+}
+function overMenu() { const g = game!; menu(`<h2>Konec hry</h2><p>Skóre ${g.score.toLocaleString('cs-CZ')}. Můžeš pokračovat od začátku čtvrti ${g.stage.name}, skóre se tím půlí.</p>`, [{ t: 'Pokračovat', f: () => { save(); continueGame(g); void enter(g); } }, { t: 'Do nabídky', f: () => void toTitle() }], { full: true }); }
+function winMenu() { const g = game!, rec = g.score > best; save(); reached = 0; store.set('stage', '0'); menu(`<h2>Baron padl</h2><p>Ulice jsou zase klidné. Aspoň do zítřka.</p><p>Konečné skóre ${g.score.toLocaleString('cs-CZ')}${rec ? ', nový rekord' : ''}. Nejdelší kombo ${g.bestCombo}.</p>`, [{ t: 'Do nabídky', f: () => void toTitle() }], { full: true }); }
+function save() { const g = game!; if (g.score > best) { best = g.score; store.set('best', String(best)); } if (g.stageIdx > reached) { reached = g.stageIdx; store.set('stage', String(reached)); } }
+
+// ── průběh ──
+const q0 = store.get('q');
+const R = new Renderer(canvas, q0 !== null ? Number(q0) : isTouch ? 1 : 2);
+R.auto = q0 === null;
+R.onStep = (x, run) => sfx('step', (x - R.cx) / 7, run ? 1.6 : 0.8);
+const TIPS = ['Úhyb na poslední chvíli zpomalí čas.', 'Kryt těsně před ranou ji odrazí a soupeře otřese.', 'Kopnutý sud srazí každého, kdo mu stojí v cestě.', 'Červený záblesk: tuhle ránu nevykryješ, uhni.', 'Otřeseného soupeře chytíš úderem. Hoď ho mezi ostatní.', 'Fousáč se rozběhne a sám se omráčí o kraj arény.', 'Sekáček jde odrazit zpátky na Řezníka.'];
+let loading = false;
+async function load(g: Game) {
+  loading = true; const L = $('load'); L.classList.remove('off'); $('loadTip').textContent = TIPS[Math.floor(Math.random() * TIPS.length)]; $('loadBar').style.width = '0';
+  await new Promise((r) => setTimeout(r, 30));
+  await R.load(g, (k) => { $('loadBar').style.width = `${k * 100}%`; }); L.classList.add('off'); loading = false; last = performance.now(); acc = 0;
+}
+async function enter(g: Game) {
+  game = g; screen = 'play'; paused = false; closeMenu(); clearBanner(); hudReset(); showHud(false); playMusic(null);
+  await load(g); shown = g.stageIdx; showHud(true); document.body.classList.add('play'); pauseAudio(false); playMusic(g.stageIdx);
+  banner(g.stage.name.toUpperCase(), g.stage.sub, `${g.stageIdx + 1}. čtvrť`);
+}
+async function start(i: number) { sfx('go'); hints = new Set(); await enter(newGame(i, (Math.random() * 1e9) | 0)); }
+async function toTitle() { if (game && screen === 'play') save(); showHud(false); clearBanner(); hudReset(); playMusic(null); closeMenu(); document.body.classList.remove('play'); game = newGame(reached, 7); paused = false; screen = 'load'; await load(game); demoT = 0; screen = 'title'; titleMenu(); }
+let shown = -1, hints = new Set<string>();
+function hint(k: string, h: string, s = 5) { if (hints.has(k) || store.get('hint.' + k)) return; hints.add(k); store.set('hint.' + k, '1'); tip(h, s); }
+function tutorial(g: Game) {
+  if (g.stageIdx > 1 || g.phase !== 'play') return;
+  const K = (a: string, b: string) => (isTouch ? `<kbd>${b}</kbd>` : `<kbd>${a}</kbd>`);
+  if (g.waveActive && g.waveIdx === 0 && g.waveT > 60) hint('hit', `${K('J', 'ÚDER')} úder, ${K('K', 'KOP')} kop. Kombinuj je.`, 6);
+  if (g.waveIdx === 1 && !g.waveActive) hint('run', isTouch ? 'Podrž <kbd>ÚHYB</kbd> a běž.' : 'Podrž <kbd>Shift</kbd> a běž.', 5);
+  if (g.waveActive && g.waveIdx === 1 && g.waveT > 80) hint('dodge', `${K('Shift', 'ÚHYB')} úhyb, ${K('L', 'KRYT')} kryt.`, 6);
+  if (g.fighters.some((f) => !f.hero && f.state === 'dizzy' && !f.def?.heavy)) hint('grab', `Otřeseného soupeře chytíš: ${K('J', 'ÚDER')}, pak ${K('K', 'KOP')} hod.`, 5);
+  if (g.rage >= 50) hint('fury', `Furie je připravená: ${K('I', 'FURIE')}.`, 5);
+  if (g.events.some((e) => e.n === 'warnRed')) hint('red', 'Červený záblesk nevykryješ. Uhni.', 5);
+}
+const QUIET = new Set(['dmg', 'dizzyx']);
+function tick(g: Game) {
+  R.snap(g); update(g, takeInput());
+  for (const e of g.events) { if (!QUIET.has(e.n)) sfx(e.n, (e.x - R.cx) / 6.5, e.p); R.event(e, g); hudEvent(e, g); if (e.n === 'clear') { playMusic(null); banner('VYČIŠTĚNO', `Skóre ${g.score.toLocaleString('cs-CZ')}`, g.stage.name, '', 3); } if (e.n === 'gameover' || e.n === 'win') playMusic(null); }
+  setHeat(g.boss ? 2 : g.waveActive ? 1 : 0); tutorial(g);
 }
 
-// ── zvětšení plátna ───────────────────────────────────────────────
-function fit() {
-  const touchUi = document.body.classList.contains('touch');
-  const landscapePhone = touchUi && window.innerWidth > window.innerHeight && window.innerHeight < 520;
-  const availW = window.innerWidth - 16;
-  const availH = window.innerHeight - (touchUi && !landscapePhone ? 190 : landscapePhone ? 8 : 60);
-  const s = Math.max(0.5, Math.min(availW / W, availH / H));
-  const cssW = Math.floor(W * s), cssH = Math.floor(H * s);
-  canvas.style.width = `${cssW}px`;
-  canvas.style.height = `${cssH}px`;
-  // kreslíme v plném rozlišení displeje (strop kvůli výkonu a paměti)
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  const rs = Math.min(3, (cssW * dpr) / W);
-  setRenderScale(rs);
-  canvas.width = Math.round(W * rs);
-  canvas.height = Math.round(H * rs);
-}
-window.addEventListener('resize', fit);
-fit();
-
-// ── obrazovky ─────────────────────────────────────────────────────
-function startGame(stage: number) {
-  game = newGame(stage, (Math.random() * 1e9) | 0);
-  screen = 'play';
-  paused = false;
-  playMusic(stage);
-}
-
-function saveProgress(g: Game) {
-  if (g.score > best) { best = g.score; localStorage.setItem(BEST_KEY, String(best)); }
-  if (g.stageIdx > reached) { reached = g.stageIdx; localStorage.setItem(STAGE_KEY, String(reached)); }
-}
-
-function tickTitle() {
-  titleT++;
-  const options = reached > 0 ? 2 : 1;
-  if (press.up || press.down) menuSel = (menuSel + 1) % options;
-  if (press.start || press.punch) {
-    sfx('go');
-    startGame(menuSel === 1 ? reached : 0);
-  } else if (press.jump && reached > 0 && isTouch) {
-    sfx('go');
-    startGame(reached);
-  }
-}
-
-function drawTitle() {
-  drawBackground(ctx, 'station', (titleT * 0.5) % 900, titleT, 1500);
-  dim(ctx, 0.25);
-  logo(ctx, W / 2, 82, titleT);
-  text(ctx, 'Baronův gang ovládl čtyři čtvrti. Vojta s tím skončí.', W / 2, 104, 9, '#efe8f6', 'center', '700');
-
-  // hrdina a Baron proti sobě, s odrazem na mokrém nástupišti
-  const pair = (alpha: number, flip: number) => {
-    ctx.save(); ctx.globalAlpha = alpha;
-    ctx.translate(186, 224); ctx.scale(1.5 * FIG, 1.5 * FIG * flip);
-    drawFigure(ctx, HERO_PAL, idlePose(titleT, 0.75), { face: 1 }); ctx.restore();
-    ctx.save(); ctx.globalAlpha = alpha;
-    ctx.translate(296, 224); ctx.scale(-1.72 * FIG, 1.72 * FIG * flip);
-    drawFigure(ctx, ENEMIES.boss4.pal, idlePose(titleT + 40, 0.6), { face: -1 }); ctx.restore();
-  };
-  pair(0.22, -0.8);
-  pair(1, 1);
-  postFx(ctx);
-
-  const items = reached > 0 ? ['NOVÁ HRA', `POKRAČOVAT · ${reached + 1}. ${STAGES[reached].name.toUpperCase()}`] : ['NOVÁ HRA'];
-  items.forEach((s, i) => {
-    const sel = i === menuSel;
-    const y = 238 + i * 15;
-    if (sel) {
-      ctx.font = "900 9px system-ui, -apple-system, 'Segoe UI', sans-serif";
-      const w = ctx.measureText(s).width + 26;
-      const pulse = 0.75 + 0.25 * Math.sin(titleT * 0.12);
-      ctx.fillStyle = `rgba(255,194,58,${0.9 * pulse})`;
-      ctx.beginPath(); ctx.roundRect(W / 2 - w / 2, y - 9, w, 12.5, 6.25); ctx.fill();
-      ctx.fillStyle = '#1a1008';
-      ctx.textAlign = 'center';
-      ctx.fillText(s, W / 2, y);
-      ctx.textAlign = 'left';
-    } else text(ctx, s, W / 2, y, 8, '#c8c0d8', 'center', '800');
-  });
-  if (best > 0) text(ctx, `REKORD ${best}`, W - 8, H - 6, 6.5, '#b8b0c8', 'right', '800');
-  text(ctx, isTouch ? 'ťukni na úder' : 'Enter nebo J', 8, H - 6, 6.5, '#b8b0c8', 'left', '700');
-}
-
-let lastMusicStage = -1;
-function tickGame() {
-  const g = game!;
-  if (press.pause && (g.phase === 'play' || g.phase === 'intro')) { paused = !paused; sfx('grab'); }
-  if (paused) {
-    if (press.start) paused = false;
-    return;
-  }
-  if (g.phase === 'over' && g.phaseT > 60) {
-    if (press.start || press.punch) { saveProgress(g); continueGame(g); playMusic(g.stageIdx); lastMusicStage = g.stageIdx; return; }
-    if (press.kick) { saveProgress(g); screen = 'title'; playMusic(null); return; }
-  }
-  if (g.phase === 'win' && g.phaseT > 120 && (press.start || press.punch)) {
-    saveProgress(g);
-    reached = 0;
-    localStorage.setItem(STAGE_KEY, '0');
-    screen = 'title';
-    playMusic(null);
-    return;
-  }
-  update(g, takeInput());
-  for (const e of g.events) {
-    sfx(e);
-    if (e === 'clear' || e === 'gameover' || e === 'win') playMusic(null);
-  }
-  if (g.phase === 'intro' && lastMusicStage !== g.stageIdx) { lastMusicStage = g.stageIdx; playMusic(g.stageIdx); saveProgress(g); }
-}
-
-function drawGame() {
-  const g = game!;
-  drawWorld(ctx, g);
-  drawHud(ctx, g, best);
-  if (g.phase === 'intro') stageBanner(ctx, g.stageIdx + 1, g.stage.name, g.stage.sub, g.phaseT);
-  if (g.phase === 'clear' && g.phaseT > 20) {
-    text(ctx, 'ČTVRŤ VYČIŠTĚNA', W / 2, 120, 22, '#ffd84a', 'center', '900');
-    text(ctx, `skóre ${g.score}`, W / 2, 138, 10, '#fff', 'center');
-  }
-  if (g.phase === 'over') {
-    dim(ctx, Math.min(0.7, g.phaseT / 60));
-    text(ctx, 'KONEC HRY', W / 2, 118, 26, '#e8493a', 'center', '900');
-    if (g.phaseT > 60) {
-      text(ctx, isTouch ? 'Úder = pokračovat od této čtvrti · Kop = menu' : 'Enter = pokračovat od této čtvrti · K = menu', W / 2, 140, 9, '#e9e4d8', 'center', '600');
-      text(ctx, '(skóre se při pokračování půlí)', W / 2, 153, 7, '#a8a2b4', 'center', '600');
-    }
-  }
-  if (g.phase === 'win') {
-    dim(ctx, Math.min(0.6, g.phaseT / 80));
-    text(ctx, 'BARON PADL', W / 2, 104, 26, '#ffd84a', 'center', '900');
-    text(ctx, 'Ulice jsou zase klidné. Aspoň do zítřka.', W / 2, 124, 10, '#e9e4d8', 'center', '600');
-    text(ctx, `Konečné skóre ${g.score}${g.score >= best ? ' – nový rekord!' : ''}`, W / 2, 142, 11, '#fff', 'center');
-  }
-  if (paused) {
-    dim(ctx, 0.55);
-    text(ctx, 'PAUZA', W / 2, 120, 24, '#fff', 'center', '900');
-    text(ctx, isTouch ? 'Ťukni na ❚❚' : 'Esc pokračovat · M zvuk ' + (isMuted() ? 'vypnutý' : 'zapnutý'), W / 2, 140, 9, '#e9e4d8', 'center', '600');
-  }
-}
-
-// ── smyčka ────────────────────────────────────────────────────────
-const STEP = 1000 / 60;
-let acc = 0;
-let last = performance.now();
+let last = performance.now(), acc = 0, slowK = 0, hurtK = 0;
 function frame(now: number) {
-  acc += Math.min(100, now - last);
-  last = now;
-  while (acc >= STEP) {
-    if (screen === 'title') tickTitle(); else tickGame();
-    clearPress();
-    acc -= STEP;
-  }
-  const rs = renderScale();
-  ctx.setTransform(rs, 0, 0, rs, 0, 0);
-  ctx.imageSmoothingQuality = 'high';
-  if (screen === 'title') drawTitle(); else drawGame();
   requestAnimationFrame(frame);
+  const ms = now - last; last = now;
+  readPad();
+  if (loading || !game) return;
+  const g = game, real = Math.min(0.1, ms / 1000);
+  R.resize(innerWidth, innerHeight);
+  if (screen === 'title') { demoT += real; R.sync(g, real); g.hero.x = 2.6; g.cam = 4.4; R.frame(g, real); return; }
+  if (paused || frozenDbg) { R.frame(g, 0); return; }
+  const slow = g.slow > 0; slowK += ((slow ? 1 : 0) - slowK) * Math.min(1, real * 14); setSlow(slow);
+  const scale = 1 - slowK * 0.68; acc += real * scale;
+  const STEP = 1 / 60; let n = 0;
+  while (acc >= STEP && n < 6 && !loading) { acc -= STEP; tick(g); n++; if (g.stageIdx !== shown) { save(); void enter(g); return; } }
+  if (n >= 6) acc = 0;
+  const frozen = g.stop > 0;
+  R.sync(g, real * scale * (frozen ? 0.06 : 1), true, frozen ? 1 : acc / STEP);
+  hurtK += ((g.hero.flash > 0 ? 1 : g.hero.hp < 28 && g.hero.hp > 0 ? 0.35 + Math.sin(now / 160) * 0.12 : 0) - hurtK) * Math.min(1, real * 10);
+  R.frame(g, real, { slow: slowK, hurt: hurtK }); hudUpdate(g, R, real * scale);
+  if (R.adapt(ms)) store.set('q', String(R.qi));
+  if (!menuOn) { if (g.phase === 'over' && g.phaseT > 70) overMenu(); if (g.phase === 'win' && g.phaseT > 150) winMenu(); }
 }
-requestAnimationFrame(frame);
-
-// pro ladění v konzoli
-(window as unknown as { rvac: () => Game | null }).rvac = () => game;
+async function boot() {
+  try { await loadPhysics(); } catch (e) { console.warn('Fyzika předmětů se nenačetla, hra poběží bez ní.', e); }
+  const t0 = performance.now(); game = newGame(reached, 7); await load(game); screen = 'title'; titleMenu(); booted = Math.round(performance.now() - t0);
+}
+let booted = 0;
+(window as unknown as { rvac: object }).rvac = { get g() { return game; }, set robot(f: typeof robot) { robot = f; }, set freeze(v: boolean) { frozenDbg = v; }, R, start, frame, tick, takeInput, get booted() { return booted; }, get acc() { return acc; } };
+try { void boot(); requestAnimationFrame(frame); } catch (e) { $('loadTip').textContent = 'Prohlížeč nepodporuje WebGL 2, hra v něm neběží.'; console.error(e); }

@@ -2,134 +2,45 @@
 <html lang="cs">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no" />
     <meta name="theme-color" content="#08070c" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="description" content="Rváč: pouliční 3D bojovka v prohlížeči. Vojta proti Baronovu gangu ve čtyřech čtvrtích." />
     <title>Rváč</title>
-    <style>
-      html, body {
-        margin: 0;
-        height: 100%;
-        background: #08070c;
-        color: #e9e4d8;
-        font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
-        overflow: hidden;
-      }
-      body {
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        gap: 10px;
-        padding: env(safe-area-inset-top) 8px env(safe-area-inset-bottom);
-        box-sizing: border-box;
-        -webkit-user-select: none;
-        user-select: none;
-        -webkit-touch-callout: none;
-        touch-action: none;
-      }
-      #screen {
-        display: block;
-        background: #000;
-        box-shadow: 0 0 0 1px #2a2433, 0 10px 40px rgba(0, 0, 0, 0.6);
-      }
-      #help {
-        font-size: 13px;
-        color: #8c8698;
-        text-align: center;
-        line-height: 1.6;
-        max-width: 900px;
-      }
-      #help kbd {
-        font: inherit;
-        color: #e9e4d8;
-        background: #1b1822;
-        border: 1px solid #3a3346;
-        border-radius: 4px;
-        padding: 0 5px;
-      }
-      #touch {
-        display: none;
-        width: 100%;
-        max-width: 760px;
-        justify-content: space-between;
-        align-items: center;
-        gap: 12px;
-      }
-      body.touch #touch { display: flex; }
-      body.touch #help { display: none; }
-      #stick {
-        width: 130px;
-        height: 130px;
-        border-radius: 50%;
-        background: radial-gradient(circle, #1b1822 0 55%, #14121a 56%);
-        border: 1px solid #3a3346;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        touch-action: none;
-      }
-      #knob {
-        width: 54px;
-        height: 54px;
-        border-radius: 50%;
-        background: #2e2a38;
-        border: 1px solid #5a5068;
-        pointer-events: none;
-      }
-      .right {
-        display: grid;
-        grid-template-columns: repeat(2, 72px);
-        grid-template-rows: 40px 72px 72px;
-        gap: 8px;
-      }
-      .tb {
-        border: 1px solid #3a3346;
-        background: #17141e;
-        color: #e9e4d8;
-        border-radius: 50%;
-        font-size: 15px;
-        font-weight: 800;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        touch-action: none;
-      }
-      .tb.on { background: #3a2f22; border-color: #ffd84a; }
-      #t-pause { grid-column: 2; grid-row: 1; border-radius: 12px; font-size: 13px; }
-      #t-kick { grid-column: 1; grid-row: 2; }
-      #t-punch { grid-column: 2; grid-row: 2; background: #2a1a1a; }
-      #t-jump { grid-column: 1 / span 2; grid-row: 3; border-radius: 36px; }
-      /* telefon naležato: ovládání po stranách obrazu */
-      @media (orientation: landscape) and (max-height: 520px) {
-        body.touch #touch {
-          position: fixed; inset: auto 0 0; width: auto; max-width: none; align-items: flex-end;
-          padding: 0 max(10px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
-          pointer-events: none;
-        }
-        #stick, .tb { pointer-events: auto; opacity: 0.85; }
-        #stick { width: 116px; height: 116px; }
-        .right { grid-template-columns: repeat(2, 62px); grid-template-rows: 34px 62px 52px; gap: 6px; }
-      }
-    </style>
+    <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
     <canvas id="screen"></canvas>
+    <div id="hud" aria-hidden="true">
+      <div id="me">
+        <div class="nm">VOJTA <span id="lives"></span></div>
+        <div class="bar hp"><i id="hpGhost"></i><b id="hpBar"></b></div>
+        <div class="bar rage" id="rageBox"><b id="rageBar"></b><em></em></div>
+        <div id="wpn"></div>
+      </div>
+      <div id="score"><b id="pts">0</b><span id="stg"></span></div>
+      <div id="foe"><div class="nm" id="foeNm"></div><div class="bar"><i id="foeGhost"></i><b id="foeBar"></b></div></div>
+      <div id="boss"><div class="nm"><b id="bossNm"></b><span id="bossSub"></span></div><div class="bar"><i id="bossGhost"></i><b id="bossBar"></b><em></em></div></div>
+      <div id="combo"><b id="cN"></b><span id="cT">ÚDERŮ</span><i id="cR"></i><u><s id="cBar"></s></u></div>
+      <div id="go">DÁL <span>➤</span></div>
+      <div id="tip"></div>
+      <div id="nums"></div>
+    </div>
+    <div id="banner"></div>
     <div id="touch">
       <div id="stick"><div id="knob"></div></div>
       <div class="right">
-        <div class="tb" id="t-pause" data-k="pause" role="button" aria-label="Pauza">❚❚</div>
-        <div class="tb" id="t-kick" data-k="kick" role="button">KOP</div>
-        <div class="tb" id="t-punch" data-k="punch" role="button">ÚDER</div>
-        <div class="tb" id="t-jump" data-k="jump" role="button">SKOK</div>
+        <button class="tb s" id="t-block" data-k="block">KRYT</button>
+        <button class="tb s" id="t-dodge" data-k="dodge">ÚHYB</button>
+        <button class="tb s fury" id="t-special" data-k="special">FURIE</button>
+        <button class="tb" id="t-jump" data-k="jump">SKOK</button>
+        <button class="tb" id="t-kick" data-k="kick">KOP</button>
+        <button class="tb main" id="t-punch" data-k="punch">ÚDER</button>
       </div>
+      <button id="t-pause" data-k="pause" class="tb" aria-label="Pauza">❚❚</button>
     </div>
-    <div id="help">
-      <kbd>←</kbd><kbd>↑</kbd><kbd>↓</kbd><kbd>→</kbd> pohyb · <kbd>J</kbd> úder (3× rychle = hák) · <kbd>K</kbd> kop ·
-      <kbd>L</kbd>/<kbd>mezerník</kbd> skok, ve skoku <kbd>K</kbd> = skokový kop ·
-      otřeseného protivníka chytíš chůzí proti němu: <kbd>J</kbd> koleno, <kbd>K</kbd> hod ·
-      <kbd>Esc</kbd> pauza · <kbd>M</kbd> zvuk · funguje i gamepad
-    </div>
+    <div id="menu"></div>
+    <div id="load"><h1>RVÁČ</h1><div><b id="loadBar"></b></div><p id="loadTip"></p></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

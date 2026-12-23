@@ -1,26 +1,42 @@
 # Rváč
 
-Vlastní pouliční bojovka do prohlížeče. Vojta jde zatočit s Baronovým gangem ve čtyřech čtvrtích: Nádraží, Přístav, Tržnice a Střechy.
-
-**Hrát:** https://victus-projekty.github.io/rvac/
+Pouliční 3D bojovka v prohlížeči. Vojta projde čtyři čtvrti (Nádraží, Přístav, Tržnice, Střechy) a na konci každé čeká šéf Baronova gangu. Vlastní postavy, svět, zvuk i hudba; všechno se generuje v kódu, projekt nemá žádné obrázky ani nahrávky.
 
 ## Ovládání
 
-- šipky nebo WASD: pohyb
-- `J`: úder (třikrát rychle za sebou = hák)
-- `K`: kop
-- `L` nebo mezerník: skok, ve skoku `K` = skokový kop
-- otřeseného protivníka chytíš chůzí proti němu: `J` koleno, `K` hod
-- `Esc` pauza, `M` zvuk
-- funguje i gamepad a dotykové ovládání na mobilu
+| Klávesa | Akce |
+| --- | --- |
+| Šipky / WASD | pohyb |
+| J (Z, Y) | úder |
+| K (X) | kop |
+| Mezerník (C) | skok |
+| Shift | úhyb, při podržení běh |
+| L (V) | kryt, těsně před ranou odražení |
+| L + J | chycení, pak J koleno, K hod |
+| I (F) | furie |
+| Esc (P), M | pauza, zvuk |
+
+Hra umí i gamepad a na telefonu dotykové ovládání.
 
 ## Vývoj
 
-```bash
+```
 npm install
-npm run dev     # vývojový server
-npm run build   # sestavení do dist/
-npm run sim     # robot projde všechny čtvrti
+npm run dev      # vývojový server
+npm run sim      # robot odehraje všechny čtvrti a ověří, že jdou dohrát
+npm run build    # typy + sestavení do dist/
 ```
 
-Postavy, kulisy, zvuky i hudba se kreslí a syntetizují kódem, hra nepoužívá žádné obrázky.
+`/viewer.html` na vývojovém serveru ukazuje postavy a animace samostatně. `?shot` v adrese dovolí snímky obrazovky.
+
+## Jak je to postavené
+
+- `game.ts`, `moves.ts`, `stages.ts`: pravidla, 60 kroků za sekundu, bez závislosti na prohlížeči.
+- `sdf.ts`, `looks.ts`, `body.ts`: modely postav z hladce spojených tvarů, kosti, látky a kůže.
+- `poses.ts`, `anim.ts`, `ragdoll.ts`: pózy, plynulé přechody, chůze s chodidly na zemi, fyzikální pády.
+- `world.ts`, `textures.ts`, `models.ts`: čtvrti, povrchy, předměty.
+- `physics.ts`: krabice, trosky a skútry přes Rapier. Na výsledek souboje nemají vliv.
+- `render.ts`, `fx.ts`: Three.js, stíny, odrazy v kalužích, bloom, kamera, jiskry a prach. Při nízkém počtu snímků se kvalita sama sníží.
+- `hud.ts`, `audio.ts`, `main.ts`: ukazatele, zvuk, vstup a obrazovky.
+
+Push do `main` hru sestaví a zveřejní na GitHub Pages.
