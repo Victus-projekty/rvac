@@ -1,4 +1,4 @@
-// Tuhá tělesa (Rapier): krabice, plechovky, trosky beden, převržené skútry. Jen pro oko, pravidla hry na nich nezávisí.
+// Tuhá tělesa (Rapier): volné věci na ulici, plechovky, trosky, převržené skútry. Pravidla hry z nich čtou jen polohu volných věcí.
 import type * as RT from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import type { JunkDef } from './models.ts';
@@ -34,6 +34,9 @@ export class Physics {
     if (extra.length > 80) extra[0].t = Math.max(extra[0].t, extra[0].life - 0.4);
     return b;
   }
+  has(b: RT.RigidBody) { return this.items.some((i) => i.b === b); }
+  /** Vyjme těleso ze simulace (věc někdo sebral). */
+  drop(b: RT.RigidBody) { const i = this.items.findIndex((q) => q.b === b); if (i < 0) return; this.group.remove(this.items[i].o); this.items.splice(i, 1); this.w.removeRigidBody(b); }
   /** Výbuch / ráz: odhodí všechno kolem. */
   blast(x: number, y: number, z: number, r: number, k: number, dx = 0, dz = 0) {
     for (const i of this.items) { const p = i.b.translation(), ex = p.x - x, ey = p.y - y, ez = p.z - z, d = Math.hypot(ex, ey, ez); if (d > r) continue; const f = (1 - d / r) * k * i.b.mass(), n = d || 1; i.b.applyImpulse({ x: (ex / n) * f + dx * f, y: f * 0.7, z: (ez / n) * f + dz * f }, true); i.b.applyTorqueImpulse({ x: (Math.random() - 0.5) * f * 0.1, y: (Math.random() - 0.5) * f * 0.1, z: (Math.random() - 0.5) * f * 0.1 }, true); }

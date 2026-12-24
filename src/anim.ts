@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { B, FORE, SHIN, THIGH, UPPER, type Body } from './body.ts';
 import { MOVES, type Move } from './moves.ts';
 import type { Fighter } from './game.ts';
+import { THINGS } from './things.ts';
 import * as P from './poses.ts';
 import { Ragdoll } from './ragdoll.ts';
 const { C } = P;
@@ -40,7 +41,8 @@ interface Foot { x: number; y: number; z: number; sx: number; sz: number; tx: nu
 export class Animator {
   body: Body;
   cur: P.Pose;
-  stance: P.Pose;
+  stance: P.Pose; guard: P.Pose; alert = 0; // stance je mezi klidným postojem a střehem
+  walkPh = 0; walking = false; swing = [false, false];
   tgt = new Float32Array(C.N);
   gq: THREE.Quaternion[] = Array.from({ length: 17 }, Q); // natočení kostí v prostoru postavy
   gp: THREE.Vector3[] = Array.from({ length: 17 }, V);
@@ -64,7 +66,8 @@ export class Animator {
 
   constructor(body: Body, kind: string) {
     this.body = body;
-    this.stance = P.STANCES[kind] ?? P.STANCE;
+    this.guard = P.STANCES[kind] ?? P.STANCE;
+    this.stance = (kind === 'hero' ? P.RELAX : this.guard).slice(); if (kind !== 'hero') this.alert = 1;
     this.cur = this.stance.slice();
     this.phase = Math.random() * 6.28;
   }
@@ -139,7 +142,17 @@ export class Animator {
       }
       case 'grabbed': T.set(P.HELD); T[C.tr + 1] = Math.sin(this.time * 9) * 0.12; T[C.tr] += f.flash > 0 ? 0.35 : 0; T[C.hip + 1] += f.flash > 0 ? 0.1 : 0; return { k: 26, feet: false };
       case 'throw': this.mix(T, f.t < 7 ? P.THROW_W : P.THROW_S, f.t < 7 ? P.THROW_S : st, f.t < 7 ? (f.t / 7) ** 2 : smooth(clamp((f.t - 12) / 22, 0, 1))); return { k: 45, feet: true };
-      case 'pickup': this.mix(T, st, P.PICK, Math.sin((f.t / Math.max(1, f.dur)) * Math.PI)); return { k: 26, feet: false };
+      case 'pickup': {
+        const q = clamp(f.t / Math.max(1, f.dur), 0, 1);
+        if (f.carry) { this.mix(T, st, P.PICK, q < 0.4 ? smooth(q / 0.4) : 1 - smooth((q - 0.4) / 0.6)); if (q < 0.4) this.hold(T, f, 0); else this.hold(T, f, smooth((q - 0.4) / 0.6)); } else this.mix(T, st, P.PICK, Math.sin(q * Math.PI));
+        return { k: 26, feet: false };
+      }
+      case 'hurl': {
+        const two = this.two, W = two ? P.HURL2_W : P.HURL1_W, Z = two ? P.HURL2_S : P.HURL1_S;
+        if (f.t < 8) this.mix(T, st, W, smooth(f.t / 8)); else if (f.t < 13) this.mix(T, W, Z, ((f.t - 8) / 5) ** 1.5); else this.mix(T, Z, st, smooth(clamp((f.t - 17) / 16, 0, 1)));
+        if (two && f.carry) this.grip(T, f);
+        return { k: f.t < 8 ? 30 : 50, feet: true };
+      }
       case 'getup': { // ze zad přes posed, z břicha přes vzpor
         const q = clamp(f.t / Math.max(1, f.dur), 0, 1), low = this.faceUp ? P.SIT : P.PRONE;
         if (q < 0.6) this.mix(T, low, P.CROUCH, smooth(clamp((q - 0.26) / 0.3, 0, 1))); else this.mix(T, P.CROUCH, st, smooth((q - 0.6) / 0.4));
@@ -153,22 +166,71 @@ export class Animator {
     const walk = clamp(loc / 2.2, 0, 1);
     const fx = Math.sin(f.yaw), fz = Math.cos(f.yaw);
     const fwd = (f.vx * fx + f.vz * fz) / s;
-    const free = walk * clamp(fwd / 2.4, 0, 1) * (f.hero ? 0.55 : 0.4);
+    const al = this.alert, free = walk * clamp(fwd / 2.4, 0, 1) * (f.hero ? 0.55 : 0.4) * al;
     this.mix(T, st, P.WALK_UP, free);
     // dýchání a houpání v postoji
     const bounce = f.kind === 'hero' || f.kind === 'fast' ? 0.011 : 0.004;
-    T[C.hip + 1] += breathe * 0.005 + Math.sin(this.time * 5.4 + this.phase) * bounce * (1 - walk) - walk * 0.012;
+    T[C.hip + 1] += breathe * 0.005 + Math.sin(this.time * 5.4 + this.phase) * bounce * (1 - walk) * al - walk * 0.012 * al;
     T[C.hip] += Math.sin(this.time * 1.3 + this.phase) * 0.014 * (1 - walk);
     T[C.tr] += breathe * 0.016 + tired * 0.13; T[C.hip + 1] -= tired * 0.025; T[C.hd] += tired * 0.08; T[C.L + 1] -= tired * 0.06; T[C.R + 1] -= tired * 0.075; T[C.L + 1] += breathe * 0.008; T[C.R + 1] += Math.sin(this.time * 2.3 + this.phase + 0.7) * 0.008;
-    T[C.L + 2] += Math.sin(this.time * 2.7 + this.phase) * 0.014 * (1 - walk); T[C.R + 2] += Math.sin(this.time * 2.7 + 2 + this.phase) * 0.012 * (1 - walk);
+    if (f.carry) this.hold(T, f, 1);
+    if (al > 0.5) T[C.L + 2] += Math.sin(this.time * 2.7 + this.phase) * 0.014 * (1 - walk); if (al > 0.5) T[C.R + 2] += Math.sin(this.time * 2.7 + 2 + this.phase) * 0.012 * (1 - walk);
     if (run > 0.02) {
       const base = this.cur.slice(0, 0); void base;
       const R = Animator.tmp; R.set(P.RUN_UP);
       this.runFeet(R, dt, loc, run);
+      if (f.carry) this.hold(R, f, 1); else if (f.weapon) { R[C.wr] = 0.2; }
       this.mix(T, T, R, smooth(run));
+      this.walking = false;
       return { k: 26, feet: run > 0.35 };
     }
+    // klidná chůze: souvislý lidský krok, jen když jde rovně za nosem
+    const straight = fwd > loc * 0.9;
+    if (f.hero && al < 0.6 && straight && loc > (this.walking ? 0.3 : 0.5)) { this.walkFeet(T, dt, loc, !!f.carry, !!f.weapon); return { k: 26, feet: true }; }
+    this.walking = false;
     return { k: 16, feet: false };
+  }
+  two = false;
+  /** Ruce drží velkou věc; k = 0 dole na zemi, 1 v nosné poloze. */
+  private hold(T: P.Pose, f: Fighter, k: number) {
+    const src = THINGS[f.carry!.kind].over ? P.CARRY_UP : P.CARRY_LOW;
+    for (let i = C.L; i < C.fL; i++) T[i] += (src[i] - T[i]) * k;
+    if (THINGS[f.carry!.kind].heavy) T[C.tr] -= 0.05 * k;
+    this.grip(T, f);
+  }
+  private grip(T: P.Pose, f: Fighter) { const w = THINGS[f.carry!.kind].w; T[C.L] = w; T[C.R] = -w; }
+
+  /** Chůze: pata došlápne, váha se převalí přes chodidlo, špička se odrazí; pánev a ramena jdou proti sobě. */
+  private walkFeet(T: P.Pose, dt: number, speed: number, carry: boolean, armed: boolean) {
+    const duty = 0.6, step = clamp(0.36 + speed * 0.17, 0.4, 0.74), stride = step * 2, A = (stride * duty) / 2, TAU = Math.PI * 2, lead = speed * 0.043; // pružiny pózy se zpožďují, chodidla proto míří o kousek napřed
+    if (!this.walking) { // vykročí noha, která je víc vzadu; druhá už stojí pod tělem
+      this.walking = true; this.walkPh = this.cur[C.fL + 2] >= this.cur[C.fR + 2] ? duty / 2 : duty / 2 + 0.5;
+    }
+    const prev = this.walkPh; this.walkPh = (this.walkPh + (speed * dt) / stride) % 1;
+    for (const i of [0, 1]) {
+      const o = i ? C.fR : C.fL, p = (this.walkPh + i * 0.5) % 1, pp = (prev + i * 0.5) % 1, sg = i ? -1 : 1;
+      if (pp > p) this.stepped(i, false);
+      T[o] = sg * 0.082; T[C.yL + i] = sg * 0.1; T[C.kL + i] = 0; this.swing[i] = p >= duty;
+      if (p < duty) {
+        const q = p / duty; T[o + 2] = A - 2 * A * q + lead; T[o + 1] = 0.085;
+        T[C.pL + i] = q < 0.16 ? -0.3 * (1 - q / 0.16) : q > 0.58 ? 0.72 * ((q - 0.58) / 0.42) ** 1.4 : 0;
+      } else {
+        const q = (p - duty) / (1 - duty), v = (2 * A * (1 - duty)) / duty; // navazuje na rychlost stojné nohy, ať pohyb necukne
+        const h1 = q * (1 - q) * (1 - q), h2 = q * q * (q - 1), s = smooth(q);
+        T[o + 2] = -A + 2 * A * s - v * h1 - v * h2 + lead;
+        T[o + 1] = 0.085 + Math.sin(Math.PI * Math.min(1, q * 1.12)) * 0.05 + Math.sin(Math.PI * Math.min(1, q * 1.7)) * 0.05;
+        T[C.pL + i] = q < 0.55 ? 0.72 * (1 - smooth(q / 0.55)) - 0.12 * smooth(q / 0.55) : -0.12 - 0.18 * smooth((q - 0.55) / 0.45);
+      }
+    }
+    const amp = clamp(speed / 1.8, 0.35, 1.15), c = Math.cos(this.walkPh * TAU), m = Math.cos((this.walkPh - duty / 2) * TAU), b = Math.cos((this.walkPh - duty / 2) * TAU * 2);
+    T[C.hip + 1] += (b * 0.017 - 0.014) * amp; T[C.hip] += m * 0.022;
+    T[C.hr + 1] -= c * 0.1 * amp; T[C.hr + 2] += m * 0.03 * amp;
+    T[C.tr + 1] += c * 0.2 * amp; T[C.tr + 2] -= m * 0.035 * amp; T[C.tr] += 0.02;
+    if (carry) return;
+    for (const [o, s] of [[C.L, -1], [C.R, 1]] as const) { // ruka jde proti noze, vpředu se loket lehce pokrčí
+      const w = c * s * amp * (armed && o === C.R ? 0.45 : 1);
+      T[o + 2] += w * 0.19 + 0.02; T[o + 1] += Math.max(0, w) * 0.07 + Math.max(0, -w) * 0.03; T[o] -= (o === C.L ? 1 : -1) * Math.max(0, w) * 0.05;
+    }
   }
   static tmp = new Float32Array(C.N);
 
@@ -199,6 +261,11 @@ export class Animator {
   update(f: Fighter, dt: number, groundY = 0) {
     this.time += dt; this.brPh += dt * (2.1 + this.exert * 2.6);
     this.hp = f.hp / Math.max(1, f.maxHp);
+    if (f.carry) this.two = true; else if (f.weapon) this.two = false;
+    if (f.hero) { // klid ↔ střeh
+      const want = f.alert > 0 ? 1 : 0; this.alert += clamp(want - this.alert, -dt * 1.9, dt * 5);
+      this.mix(this.stance, P.RELAX, this.guard, smooth(this.alert)); if (f.weapon) this.stance[C.wr] = -1.15 + this.alert * 0.9;
+    }
     const busy = f.state === 'attack' || f.state === 'hurt' || f.state === 'dodge' || (f.run && this.speed > 3);
     this.exert = clamp(this.exert + dt * (busy ? 0.3 : -0.09), 0, 1);
     const root = this.body.root, s = this.body.scale;
@@ -368,7 +435,7 @@ export class Animator {
           back(i, q); continue;
         }
         const x = cur[o] * s, z = cur[o + 2] * s;
-        q.x = f.x + x * c + z * n; q.z = f.z - x * n + z * c; q.y = cur[o + 1] * s; q.yaw = (this.yaw + this.yawOff) + cur[C.yL + i]; q.swing = false;
+        q.x = f.x + x * c + z * n; q.z = f.z - x * n + z * c; q.y = cur[o + 1] * s; q.yaw = (this.yaw + this.yawOff) + cur[C.yL + i]; q.swing = this.walking && this.swing[i]; if (q.swing) { q.t = 0.35; q.dur = 0.22; q.sx = q.x; q.sz = q.z; }
       }
       return;
     }
@@ -391,7 +458,7 @@ export class Animator {
         q.tx = t1.x + f.vx * lead; q.tz = t1.z + f.vz * lead;
         const e = smooth(clamp(q.t, 0, 1));
         q.x = q.sx + (q.tx - q.sx) * e; q.z = q.sz + (q.tz - q.sz) * e;
-        q.y = (0.085 + Math.sin(clamp(q.t, 0, 1) * Math.PI) * (0.045 + sp * 0.022)) * s;
+        q.y += ((0.085 + Math.sin(clamp(q.t, 0, 1) * Math.PI) * (0.045 + sp * 0.022)) * s - q.y) * Math.min(1, dt * 40);
         q.yaw += wrap((this.yaw + this.yawOff) + this.stance[C.yL + i] * (1 - Math.min(0.7, sp * 0.25)) - q.yaw) * Math.min(1, dt * 16);
         if (q.t >= 1) { q.swing = false; q.y = 0.085 * s; this.stepped(i, false); }
       }

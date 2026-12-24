@@ -10,7 +10,8 @@ import { B, CHAR_LIGHT, buildKit, makeBody, type Body } from './body.ts';
 import { Fx, Trail } from './fx.ts';
 import { HALF, type Ev, type Fighter, type Game, type Prop } from './game.ts';
 import { LOOKS } from './looks.ts';
-import { fragments, junkMesh, pickupMesh, propMesh, scooterMesh, weaponMesh } from './models.ts';
+import { THINGS, type Thing } from './things.ts';
+import { thingMesh, fragments, junkMesh, pickupMesh, propMesh, scooterMesh, weaponMesh } from './models.ts';
 import { MOVES, type Move } from './moves.ts';
 import { Puddles } from './puddles.ts';
 import { Physics, type Pusher } from './physics.ts';
@@ -31,6 +32,7 @@ interface View {
   body: Body; an: Animator; trail: Trail; weapon: { kind: Weapon; obj: THREE.Object3D; tip: number } | null;
   scooter: { obj: THREE.Group; wheels: THREE.Object3D[] } | null; blob: THREE.Mesh[]; warn: number; red: boolean; seen: boolean; limb: THREE.Vector3;
 }
+const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), q0 = new THREE.Quaternion(), e0 = new THREE.Euler();
 const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), v3 = new THREE.Vector3();
 
 export class Renderer {
@@ -126,6 +128,7 @@ export class Renderer {
     for (const m of [this.propViews, this.picks, this.shots]) { m.forEach((o) => this.scene.remove(o)); m.clear(); }
     if (this.world) { this.scene.remove(this.world.group, this.world.floor); this.world.dispose(); this.world = null; }
     this.puddles?.dispose(); this.puddles = null;
+    for (const t of this.things.values()) t.o.removeFromParent(); this.things.clear();
     if (this.phys) { this.scene.remove(this.phys.group); this.phys.dispose(); this.phys = null; }
     this.fx.ps = []; for (const d of this.fx.decals) this.fx.group.remove(d.m); this.fx.decals = [];
   }
@@ -246,10 +249,11 @@ export class Renderer {
       case 'roar': for (let i = 0; i < 3; i++) fx.add({ x: e.x, y: e.y, z, life: 0.5 + i * 0.14, s0: 0.3, s1: 3 + i * 1.4, shape: 1, a: 0.55 }, '#ff7a4a', 1.4); fx.dust(e.x, e.z, 16, 3); this.shake = 0.8; this.phys?.blast(e.x, 0.3, e.z, 3.4, 3.2); break;
       case 'warn': case 'warnRed': { const v = this.views.get(e.id); if (v) { v.warn = 0.5; v.red = e.n === 'warnRed'; } break; }
       case 'break': {
-        const kind = (['crate', 'barrel', 'bin'] as const)[Math.round(e.p) - 1] ?? 'crate'; if (!near) break;
+        const kind = (['crate', 'barrel', 'bin', 'chair', 'box', 'pot', 'bottle'] as const)[Math.round(e.p) - 1] ?? 'crate'; if (!near) break;
         if (this.phys) for (const d of fragments(kind)) this.phys.add(d, e.x + (Math.random() - 0.5) * 0.4, d.y, e.z + (Math.random() - 0.5) * 0.4, { v: [e.dx * (1.5 + Math.random() * 4) + (Math.random() - 0.5) * 2.6, 1.2 + Math.random() * 3.4, e.dz * 2 + (Math.random() - 0.5) * 2.6], spin: 18, life: 7 + Math.random() * 5, ry: Math.random() * 6 });
-        fx.dust(e.x, e.z, 14, 2, kind === 'crate' ? '#c9a878' : '#b9b2a8', 0.32, 0.35); fx.sparks(e.x, 0.45, z, e.dx, e.dz, kind === 'crate' ? 8 : 20, kind === 'crate' ? '#ffcf90' : '#ffb040', 6); this.shake = Math.max(this.shake, 0.35); break;
+        fx.dust(e.x, e.z, 14, 2, kind === 'crate' || kind === 'box' ? '#c9a878' : '#b9b2a8', 0.32, 0.35); if (kind !== 'box' && kind !== 'pot') fx.sparks(e.x, 0.45, z, e.dx, e.dz, kind === 'crate' ? 8 : 20, kind === 'crate' ? '#ffcf90' : '#ffb040', 6); this.shake = Math.max(this.shake, 0.35); break;
       }
+      case 'lift': fx.dust(e.x, e.z, 3 * e.p, 0.5, '#b9b2a8', 0.14); break;
       case 'wood': fx.dust(e.x, e.z, 4, 0.8, '#c9a878', 0.25, 0.4); fx.sparks(e.x, 0.5, z, e.dx, e.dz, 5, '#ffcf90', 4); this.shake = Math.max(this.shake, 0.12); break;
       case 'metal': fx.sparks(e.x, 0.5, z, e.dx, e.dz, 10, '#ffc050', 5); this.shake = Math.max(this.shake, 0.12); break;
       case 'crash': if (this.phys) { const s = scooterMesh(), w = g.wrecks[g.wrecks.length - 1]; const o = new THREE.Group(); s.obj.position.y = -0.55; o.add(s.obj); this.phys.add({ obj: o, shape: ['box', 0.22, 0.5, 0.75], mass: 40, y: 0 }, e.x, 0.6, e.z, { v: [(w?.vx ?? 0) * 0.85, 2.2, (Math.random() - 0.5) * 2], spin: 7, life: 14, ry: (w?.vx ?? 1) > 0 ? Math.PI / 2 : -Math.PI / 2 }); } fx.sparks(e.x, 0.4, z, 0, 0, 40, '#ffb040', 8); fx.dust(e.x, e.z, 14, 2.4); this.shake = 0.7; break;
@@ -261,13 +265,59 @@ export class Renderer {
     }
   }
 
+  // ── věci z ulice: tentýž model leží na zemi, je v ruce i letí ──
+  things = new Map<number, { o: THREE.Group; body: ReturnType<Physics['add']> | null; from: THREE.Vector3 | null; k: number }>();
+  mark = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: softDot(), color: '#ffd27a', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
+  private thing(id: number, kind: Thing) {
+    let t = this.things.get(id);
+    if (!t) { t = { o: thingMesh(kind, id), body: null, from: null, k: 0 }; const old = this.propViews.get(id); if (old) { t.o.position.copy(old.position); t.o.position.y += THINGS[kind].h; } this.scene.add(t.o); this.things.set(id, t); }
+    return t;
+  }
+  private syncThings(g: Game, dt: number, alpha: number) {
+    const used = new Set<number>(), P = this.phys, h = g.hero, hv = this.views.get(h.id);
+    for (const q of g.loose) {
+      used.add(q.id); const t = this.thing(q.id, q.kind);
+      if (P && !t.body) { // od téhle chvíle s věcí hýbe fyzika
+        const d = junkMesh(q.kind); d.obj = t.o; const seen = t.k > 0;
+        t.body = P.add(d, q.x, q.y, q.z, { v: [q.vx, q.vy, q.vz], ry: q.r, spin: q.vx ? 5 : 0 }); if (seen) t.body.setRotation(t.o.quaternion, true); this.scene.remove(t.o); P.group.add(t.o); t.k = 1;
+      } else if (P && t.body) { if (!P.has(t.body)) { q.y = -9; continue; } const p = t.body.translation(); q.x = p.x; q.y = p.y; q.z = p.z; } else t.o.position.set(q.x, THINGS[q.kind].h, q.z);
+    }
+    if (g.loose.some((q) => q.y < -5)) g.loose = g.loose.filter((q) => q.y >= -5);
+    const free = (t: { o: THREE.Group; body: ReturnType<Physics['add']> | null }) => { if (t.body) { P?.drop(t.body); t.body = null; this.scene.add(t.o); } };
+    if (h.carry && hv) {
+      const c = h.carry, d = THINGS[c.kind], t = this.thing(c.id, c.kind), b = hv.body.bones; used.add(c.id); free(t);
+      if (h.state === 'pickup' && !t.from) t.from = t.o.position.clone();
+      b[B.handL].getWorldPosition(v1); b[B.handR].getWorldPosition(v2); v3.copy(v1).add(v2).multiplyScalar(0.5);
+      // naklání se s rukama: osa věci míří od ramen k dlaním
+      b[B.armL].getWorldPosition(v1); b[B.armR].getWorldPosition(v2); v1.add(v2).multiplyScalar(0.5); v1.subVectors(v3, v1);
+      const yaw = hv.body.root.rotation.y, fw = v1.x * Math.sin(yaw) + v1.z * Math.cos(yaw), tilt = d.over ? clamp(Math.atan2(fw, v1.y), -1, 2.2) : clamp(Math.atan2(fw, v1.y) - 2.25, -2.2, 0.4);
+      const up = d.over ? d.h * (c.kind === 'tyre' ? 1 : 0.92) : 0, ahead = d.over ? 0 : 0.04;
+      v2.set(0, up, ahead).applyAxisAngle(X, tilt).applyAxisAngle(Y, yaw).add(v3); q0.setFromEuler(e0.set(tilt, yaw, 0, 'YXZ'));
+      const k = t.from ? clamp((h.t / Math.max(1, h.dur) - 0.3) / 0.25, 0, 1) : 1;
+      if (h.state === 'pickup' && t.from && k < 1) { t.o.position.lerpVectors(t.from, v2, k * k); t.o.quaternion.slerp(q0, k * 0.5); } else { t.from = null; t.o.position.copy(v2); t.o.quaternion.copy(q0); }
+      t.k = 1;
+    }
+    for (const m of g.missiles) {
+      const s = this.lerp(m, alpha), t = this.thing(m.id, m.kind); used.add(m.id); free(t); t.from = null;
+      const yaw = Math.atan2(m.vx, m.vz), first = t.k < 2; t.k = 2;
+      if (first && m.harm) { t.o.userData.yaw = yaw; }
+      t.o.position.lerp(v1.set(s.x, s.y, s.z), first ? 0.5 : 1);
+      if (m.kind === 'barrel' && m.harm) { q0.setFromEuler(e0.set(Math.PI / 2, 0, -m.t * 0.16 * Math.sign(m.vx || 1), 'ZXY')); t.o.quaternion.slerp(q0, Math.min(1, m.t * 0.1)); } else if (dt > 0 && m.harm) t.o.quaternion.premultiply(q0.setFromAxisAngle(v2.set(Math.cos(t.o.userData.yaw ?? yaw), 0, -Math.sin(t.o.userData.yaw ?? yaw)), dt * (THINGS[m.kind].heavy ? 6 : 13)));
+    }
+    for (const [id, t] of this.things) if (!used.has(id)) { free(t); this.scene.remove(t.o); this.things.delete(id); }
+    // světlo pod věcí, na kterou hráč dosáhne
+    const n = g.near ? g.loose.find((q) => q.id === g.near) ?? g.props.find((q) => q.id === g.near) ?? g.pickups.find((q) => q.id === g.near) : null, mm = this.mark.material as THREE.MeshBasicMaterial;
+    if (n) { this.mark.position.set(n.x, 0.02, n.z + 0.03); this.mark.scale.setScalar(1.25); }
+    mm.opacity += ((n ? 0.5 + Math.sin(this.time * 6) * 0.14 : 0) - mm.opacity) * Math.min(1, dt * 12); this.mark.visible = mm.opacity > 0.01;
+    if (!this.mark.parent) this.scene.add(this.mark);
+  }
   prev = new Map<number, { x: number; y: number; z: number; yaw: number; state: string; move: string | null; roll: number; t: number }>();
   /** Zapamatuje polohy před krokem simulace; kreslí se plynule mezi kroky. */
   snap(g: Game) {
     this.prev.clear();
     for (const f of g.fighters) this.prev.set(f.id, { x: f.x, y: f.y, z: f.z, yaw: f.yaw, state: f.state, move: f.move, roll: 0, t: f.t });
     for (const p of g.props) this.prev.set(p.id, { x: p.x, y: p.y, z: p.z, yaw: 0, state: '', move: null, roll: p.roll, t: 0 });
-    for (const p of [...g.pickups, ...g.shots]) this.prev.set(p.id, { x: p.x, y: p.y, z: p.z, yaw: 0, state: '', move: null, roll: 0, t: p.t });
+    for (const p of [...g.pickups, ...g.shots, ...g.missiles]) this.prev.set(p.id, { x: p.x, y: p.y, z: p.z, yaw: 0, state: '', move: null, roll: 0, t: p.t });
   }
   private lerp<T extends { id: number; x: number; y: number; z: number }>(q: T, a: number): T {
     const p = this.prev.get(q.id);
@@ -285,7 +335,7 @@ export class Renderer {
     Ragdoll.walkers = g.fighters.filter((f) => !f.gone && f.y < 0.3 && !['fly', 'down', 'dead', 'getup', 'ride'].includes(f.state)).map((f) => ({ x: f.x, z: f.z, r: 0.13 * f.scale }));
     for (const f of g.fighters) this.drawFighter(this.lerp(f, alpha), dt, g);
     for (const [id, v] of this.views) if (!v.seen) this.dropView(id);
-    this.syncProps(g, dt, alpha);
+    this.syncThings(g, dt, alpha); this.syncProps(g, dt, alpha);
     if (this.phys && live && dt > 0) {
       const p: Pusher[] = [];
       for (const f of g.fighters) { const v = this.views.get(f.id); if (!v || v.body.fade.value > 0.3 || Math.abs(f.x - this.cx) > 9) continue; if (f.state === 'ride') { p.push({ x: f.x, y: 0.4, z: f.z, r: 0.42 }, { x: f.x + Math.sign(f.vx) * 0.5, y: 0.35, z: f.z, r: 0.35 }); continue; } for (const [b, r] of [[B.hips, 0.19], [B.chest, 0.2], [B.shinL, 0.09], [B.shinR, 0.09], [B.footL, 0.1], [B.footR, 0.1], [B.head, 0.12]] as const) { v.body.bones[b].getWorldPosition(v1); p.push({ x: v1.x, y: v1.y, z: v1.z, r }); } }
@@ -301,7 +351,7 @@ export class Renderer {
       for (const [id, o] of map) if (!ids.has(id)) { this.scene.remove(o); map.delete(id); gone?.(id); }
       for (const q of list) { let o = map.get(q.id); if (!o) { o = mk(q); this.scene.add(o); map.set(q.id, o); } up(this.lerp(q, alpha), o); }
     };
-    sync<Prop>(g.props, this.propViews, (p) => { const o = new THREE.Group(), m = propMesh(p.kind); m.rotation.y = ((p.id * 37) % 10) * 0.06 - 0.3; o.add(m); return o; }, (p, o) => {
+    sync<Prop>(g.props, this.propViews, (p) => { const o = new THREE.Group(), m = propMesh(p.kind); m.rotation.y = ((p.id * 37) % 10) * 0.06 - 0.3; if (p.lying) o.userData.tip = 1; o.add(m); return o; }, (p, o) => {
       const roll = p.kind === 'barrel' && (Math.hypot(p.vx, p.vz) > 0.4 || o.userData.tip); const s = (p.shake / 12) * 0.1 * Math.sin(p.shake * 1.7);
       if (roll) { o.userData.tip = Math.min(1, (o.userData.tip ?? 0) + dt * 7); const m = o.children[0], t = o.userData.tip as number; m.position.set(0, -0.4 * t, 0); m.rotation.set(0, 0, 0); o.rotation.set(0, 0, 0); o.position.set(p.x, 0.4 + (0.285 - 0.4) * t + (1 - t) * 0, p.z); o.rotation.order = 'ZXY'; o.rotation.x = (Math.PI / 2) * t; o.rotation.z = -p.roll * t; } else { o.position.set(p.x, p.y, p.z); o.rotation.set(p.hz * s, 0, -p.hx * s); }
       this.phys?.setProp(p.id, p.x, p.z);

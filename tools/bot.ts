@@ -14,6 +14,10 @@ export function bot(g: Game, f: number): Input {
     if (p && !g.waveActive && h.hp < 80) { if (to(p.x, p.z, 1) <= 1.05 && f % 10 === 0) inp.kick = true; return inp; }
     inp.x = 1; inp.run = true; return inp;
   }
+  // občas něco sebere a hodí
+  if ((h.weapon || h.carry) && h.state === 'idle' && f % 9 === 0 && foes.some((e) => Math.hypot(e.x - h.x, e.z - h.z) < 4.5)) { if (f % 27 === 0) inp.kick = true; else if (foes.some((e) => Math.hypot(e.x - h.x, e.z - h.z) < 1.8)) inp.punch = true; }
+  if (g.near && f % 5 === 0) { inp.punch = true; return inp; }
+  if (inp.kick || inp.punch) return inp;
   // úhyb nebo kryt, když na něj někdo jde
   for (const e of foes) {
     if (e.state === 'ride' && Math.abs(e.x - h.x) < 2.2 && Math.abs(e.z - h.z) < 0.7) { inp.jump = f % 20 === 0; return inp; }

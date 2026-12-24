@@ -45,6 +45,7 @@ export const MOVES = {
   fury: m(66, [[13, 17], [25, 29], [40, 45]], 2.3, 11, { limb: 'footR', arc: -1, push: 3, stun: 40, pop: 2.6, lunge: 0, armor: true, heavy: true, stop: 7 }),
   pipeA: m(31, [[10, 14]], 1.62, 11, { limb: 'weapon', stun: 34, push: 2.2, lunge: 0.7, cancel: 18, heavy: true, stop: 7, arc: 0 }),
   pipeB: m(41, [[14, 18]], 1.68, 15, { limb: 'weapon', push: 6.5, pop: 3.6, lunge: 0.8, heavy: true, stop: 10, arc: 0 }),
+  smash: m(44, [[15, 19]], 1.45, 14, { limb: 'body', push: 6, pop: 3.4, lunge: 0.8, heavy: true, stop: 9, arc: 0 }),
   // ── běžní nepřátelé ──
   eJab: m(46, [[23, 25]], 1.02, 5, { limb: 'handL', lunge: 0.6, stun: 18, cancel: 32 }),
   eCross: m(44, [[20, 23]], 1.08, 6, { lunge: 0.6, stun: 20, cancel: 32 }),

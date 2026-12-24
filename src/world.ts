@@ -198,9 +198,7 @@ function station(L: number): World {
   for (let c = 0; c < 4; c++) { const x = -c * 13.4; tb.box('p', x, 1.35, 0, 13, 2.7, 2.3, '#e7e2d4', 2); tb.box('p', x, 0.75, 1.16, 13, 0.7, 0.03, '#a8262b', 2); tb.box('d', x, -0.35, 0, 12, 0.7, 2, '#fff', 0); tb.box('d', x, 2.78, 0, 12.8, 0.2, 2, '#fff', 0); for (let i = 0; i < 8; i++) { if (i % 4 === 1) { tb.box('d', x - 5.4 + i * 1.55, 1.3, 1.165, 0.95, 2.2, 0.03, '#fff', 0); tb.box('w', x - 5.4 + i * 1.55, 1.85, 1.185, 0.6, 0.75, 0.02, '#fff', 0); } else tb.box('w', x - 5.4 + i * 1.55, 1.8, 1.17, 1.15, 0.85, 0.02, r() < 0.2 ? '#223' : '#fff', 0); } }
   for (const z of [-0.7, 0.7]) tb.sph('h', 6.55, 0.9, z, 0.13);
   const train = tb.done(); train.position.set(-90, -0.5, -5.3); b.group.add(train);
-  for (let i = 0; i < 7; i++) junk.push({ kind: (['can', 'bottle', 'can', 'bag'] as const)[i % 4], x: 5 + i * 6.3 + r() * 2, y: 0.1, z: -1.9 + r() * 3.4 });
-  for (const x of [11, 31.4]) { junk.push({ kind: 'box', x, y: 0.2, z: -1.95 }, { kind: 'box', x: x + 0.45, y: 0.2, z: -1.8 }, { kind: 'box', x: x + 0.2, y: 0.62, z: -1.9 }, { kind: 'box', x: x + 0.22, y: 1.0, z: -1.88 }); }
-  for (const x of [20, 20.8, 41]) junk.push({ kind: 'cone', x, y: 0.2, z: 1.75 });
+  for (let i = 0; i < 7; i++) junk.push({ kind: 'can', x: 5 + i * 6.3 + r() * 2, y: 0.1, z: -1.9 + r() * 3.4 });
   const dome = skyDome([[0, '#04060d'], [0.45, '#0b1428'], [0.7, '#1c2c4c'], [1, '#3a3f58']], undefined, 260); b.group.add(dome);
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(L + 40, 6.2).rotateX(-Math.PI / 2).translate(L / 2, 0, 0.05)); floorUV(floor, 2.6);
   let next = 5;
@@ -255,9 +253,7 @@ function docks(L: number): World {
   skyline(b, r, L, -46, 6, 20, [windows(r, 0.3, '#0a141c'), windows(r, 0.18, '#0c1820')], '#9cc4cf', 0.8);
   // loď
   b.box('dark', 41, 0.4, -15, 17, 3.2, 3.5, '#7b2f28', 0); b.box('conc', 35.5, 3.1, -15, 4, 2.6, 2.8, '#dcd8cc', 2); for (let i = 0; i < 4; i++) b.box('lamp', 34.2 + i * 0.85, 3.5, -13.58, 0.42, 0.42, 0.03, '#b88', 0);
-  for (let i = 0; i < 6; i++) junk.push({ kind: (['can', 'bottle', 'buoy'] as const)[i % 3], x: 6 + i * 9 + r() * 3, y: 0.15, z: -1.6 + r() * 3 });
-  for (const x of [10, 28, 33, 50]) { junk.push({ kind: 'tyre', x, y: 0.12, z: -1.95 }, { kind: 'tyre', x: x + 0.05, y: 0.34, z: -1.93 }, { kind: 'tyre', x: x - 0.03, y: 0.56, z: -1.96 }); }
-  for (const x of [21.5, 43]) junk.push({ kind: 'box', x, y: 0.2, z: -1.9 }, { kind: 'box', x: x + 0.46, y: 0.2, z: -1.95 }, { kind: 'box', x: x + 0.2, y: 0.62, z: -1.9 });
+  for (let i = 0; i < 6; i++) junk.push({ kind: 'can', x: 6 + i * 9 + r() * 3, y: 0.15, z: -1.6 + r() * 3 });
   const dome = skyDome([[0, '#03090d'], [0.45, '#0a2029'], [0.7, '#1b4450'], [1, '#4a5f5c']], undefined, 60); b.group.add(dome);
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(L + 40, 6.4).rotateX(-Math.PI / 2).translate(L / 2, 0, -0.2)); floorUV(floor, 3.4);
   return {
@@ -310,9 +306,7 @@ function market(L: number): World {
   for (let x = -3; x < L + 4; x += 5.4) { const a = new THREE.Vector3(x, 4.7, -3.2), c = new THREE.Vector3(x + 5.4, 4.9, 1.4), m = a.clone().add(c).multiplyScalar(0.5); m.y -= 1.0; const q = new THREE.QuadraticBezierCurve3(a, m, c); b.add('dark', new THREE.TubeGeometry(q, 18, 0.012, 4)); for (let i = 1; i < 13; i++) { const p = q.getPoint(i / 13); b.sph('bulb', p.x, p.y - 0.06, p.z, 0.042, ['#fff', '#ffd9a0', '#ffb090'][i % 3]); } if (Math.round(x / 5.4) % 2) lamps.push({ x: x + 2.7, y: 3.7, z: -0.4, color: '#ffcf8a', power: 13, range: 8 }); }
   for (let i = 0; i < 9; i++) { const x = 1.5 + i * 7; b.sph('lant', x, 3.55, -2.75, 0.2, '#fff', 1.15); b.cyl('dark', x, 3.8, -2.75, 0.07, 0.05); b.cyl('dark', x, 3.31, -2.75, 0.07, 0.05); halo(b, x, 3.55, -2.6, 1.5, '#ff6a3a'); }
   b.box('conc', L / 2, 0.05, -3, L + 40, 0.14, 1.1, '#9a948a', 1.4); b.box('conc', L / 2, -0.02, 2.75, L + 40, 0.14, 0.35, '#9a948a', 1.2);
-  for (const x of [16.5, 32, 44, 56]) { junk.push({ kind: 'chair', x, y: 0.3, z: -1.75 }, { kind: 'chair', x: x + 0.9, y: 0.3, z: -1.65, r: 2.4 }); junk.push({ kind: 'pot', x: x + 0.46, y: 0.2, z: -1.95 }); }
   for (let i = 0; i < 20; i++) junk.push({ kind: 'fruit', x: 6 + r() * 54, y: 0.1, z: -1.8 + r() * 3.4 });
-  for (const x of [9.2, 24.6, 36.6, 51.5]) junk.push({ kind: 'box', x, y: 0.2, z: -1.95 }, { kind: 'box', x: x + 0.44, y: 0.2, z: -1.85 }, { kind: 'box', x: x + 0.2, y: 0.62, z: -1.9 }, { kind: 'bag', x: x - 0.5, y: 0.2, z: -1.9 });
   const dome = skyDome([[0, '#0b0a1c'], [0.4, '#2a1838'], [0.68, '#6b3040'], [1, '#b8623a']], undefined, 80); b.group.add(dome);
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(L + 40, 6.6).rotateX(-Math.PI / 2).translate(L / 2, 0, 0)); floorUV(floor, 1.7);
   return {
@@ -352,9 +346,7 @@ function roof(L: number): World {
   // holubi
   const birds = new THREE.InstancedMesh(new THREE.ConeGeometry(0.05, 0.32, 3).rotateZ(Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#3a2a34', side: THREE.DoubleSide }), 26); birds.frustumCulled = false; b.group.add(birds);
   const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler();
-  for (const x of [10.6, 23, 39.4, 46.6]) junk.push({ kind: 'pot', x, y: 0.2, z: -2.0 }, { kind: 'pot', x: x + 0.45, y: 0.2, z: -2.05 });
-  for (const x of [16.4, 30.6, 54.4]) junk.push({ kind: 'chair', x, y: 0.3, z: -1.7 }, { kind: 'bottle', x: x + 0.5, y: 0.1, z: -1.6 }, { kind: 'bottle', x: x + 0.65, y: 0.1, z: -1.7 }, { kind: 'can', x: x + 0.3, y: 0.1, z: -1.4 });
-  for (const x of [20, 34.6, 50.6]) junk.push({ kind: 'box', x, y: 0.2, z: -1.95 }, { kind: 'box', x: x + 0.44, y: 0.2, z: -1.9 }, { kind: 'box', x: x + 0.22, y: 0.62, z: -1.92 });
+  for (const x of [16.4, 30.6, 54.4]) junk.push({ kind: 'can', x: x + 0.3, y: 0.1, z: -1.4 });
   for (let i = 0; i < 6; i++) junk.push({ kind: 'can', x: 6 + i * 9 + r() * 3, y: 0.1, z: -1.2 + r() * 2.6 });
   const dome = skyDome([[0, '#2a3a6a'], [0.35, '#7a5a86'], [0.58, '#e0805e'], [0.7, '#ffb45e'], [1, '#ffd89a']], { x: 650, y: 318, color: '#fff3d0', size: 30 }); b.group.add(dome);
   const sun = halo(b, 0, 7, -60, 42, '#ffb060', 0.9);

@@ -66,8 +66,20 @@ export const STANCES: Record<string, Pose> = {
   boss4: S({ hip: [0, 0.93, 0], hr: [0, -0.7, 0], tr: [0.02, -0.3, 0], L: [0.2, 1.05, -0.12], R: [-0.16, 1.12, 0.5], eL: [0.8, -0.4, -1], eR: [-0.6, -1, -0.1], fL: [0.05, 0.085, 0.2], fR: [-0.1, 0.085, -0.19], yL: -0.1, yR: -1.2, wr: 0.5 }),
 };
 
+/** Klidný postoj: vzpřímený, ruce volně podél těla. */
+export const RELAX: Pose = pose({
+  hip: [0, 0.962, 0], hr: [0, -0.04, 0], tr: [0.02, 0, 0], hd: [0, 0, 0], L: [0.255, 0.893, 0.045], R: [-0.255, 0.893, 0.045], eL: [0.35, 0, -1], eR: [-0.35, 0, -1],
+  fL: [0.1, 0.085, 0.03], fR: [-0.105, 0.085, -0.03], yL: 0.13, yR: -0.16, kL: 0, kR: 0,
+});
+/** Nošení: těžké věci nad hlavou, ostatní před tělem. Šířku úchopu si doplní animace. */
+export const CARRY_UP = S({ L: [0.26, 1.86, 0.06], R: [-0.26, 1.86, 0.06], eL: [1, 0, 0.35], eR: [-1, 0, 0.35] }, RELAX);
+export const CARRY_LOW = S({ L: [0.2, 1.1, 0.36], R: [-0.2, 1.1, 0.36], eL: [0.7, -0.6, -0.5], eR: [-0.7, -0.6, -0.5] }, RELAX);
+export const HURL1_W = S({ hip: [0, 0.87, -0.12], hr: [0, -0.8, 0], tr: [-0.12, -0.6, 0], L: [0.1, 1.4, 0.46], R: [-0.34, 1.62, -0.36], eR: [-1, 0.2, -0.4], wr: -0.9 });
+export const HURL1_S = S({ hip: [0, 0.86, 0.2], hr: [0.14, 0.4, 0], tr: [0.32, 0.6, 0], L: [0.26, 1.1, -0.02], R: [0.02, 1.46, 0.78], eR: [-1, 0.2, 0], fL: [0.13, 0.085, 0.42], pR: 0.85, wr: 0.3 });
+export const HURL2_W = S({ hip: [0, 0.9, -0.12], hr: [-0.12, -0.1, 0], tr: [-0.32, 0, 0], L: [0.25, 1.82, -0.18], R: [-0.25, 1.82, -0.18], eL: [1, 0.1, 0.4], eR: [-1, 0.1, 0.4] });
+export const HURL2_S = S({ hip: [0, 0.86, 0.2], hr: [0.2, 0, 0], tr: [0.34, 0, 0], hd: [-0.2, 0, 0], L: [0.22, 1.56, 0.72], R: [-0.22, 1.56, 0.72], eL: [1, 0, 0.2], eR: [-1, 0, 0.2], fL: [0.14, 0.085, 0.42], pR: 0.85 });
 export const WALK_UP = S({ hip: [0, 0.93, 0], hr: [0.04, -0.1, 0], tr: [0.08, 0, 0], L: [0.27, 1.02, 0.2], R: [-0.27, 1.02, 0.16], eL: [0.4, -0.4, -1], eR: [-0.4, -0.4, -1] });
-export const RUN_UP = S({ hip: [0, 0.89, 0.04], hr: [0.2, 0, 0], tr: [0.22, 0, 0], L: [0.24, 1.18, 0.22], R: [-0.24, 1.18, 0.22], eL: [0.5, -0.3, -1], eR: [-0.5, -0.3, -1] });
+export const RUN_UP = S({ hip: [0, 0.9, 0.04], hr: [0.12, 0, 0], tr: [0.14, 0, 0], L: [0.24, 1.18, 0.22], R: [-0.24, 1.18, 0.22], eL: [0.5, -0.3, -1], eR: [-0.5, -0.3, -1] });
 export const BLOCK = S({ hip: [0, 0.82, -0.03], hr: [0.1, -0.35, 0], tr: [0.28, -0.15, 0], hd: [0.2, 0, 0], L: [0.09, 1.52, 0.33], R: [-0.09, 1.5, 0.31], eL: [0.35, -1, 0.35], eR: [-0.35, -1, 0.35], fL: [0.13, 0.085, 0.25], fR: [-0.15, 0.085, -0.24] });
 export const DIZZY = S({ hip: [0, 0.86, 0], hr: [0.05, -0.15, 0], tr: [0.3, 0, 0], hd: [0.45, 0, 0.1], L: [0.34, 0.82, 0.2], R: [-0.32, 0.8, 0.16], eL: [1, 0, -0.6], eR: [-1, 0, -0.6], fL: [0.16, 0.085, 0.14], fR: [-0.18, 0.085, -0.12] });
 export const HURT_HI = S({ hip: [0, 0.88, -0.1], hr: [-0.14, -0.2, 0], tr: [-0.32, 0.2, 0], hd: [-0.5, 0, 0], L: [0.4, 1.25, 0.24], R: [-0.42, 1.2, 0.1], eL: [1, -0.4, -0.3], eR: [-1, -0.4, -0.3] });
@@ -178,6 +190,11 @@ const over: Beat = {
   w: S({ hip: [0, 0.95, -0.08], hr: [-0.1, -0.6, 0], tr: [-0.25, -0.4, 0], L: [0.12, 1.5, 0.4], R: [-0.16, 1.98, -0.16], eR: [-1, 0.2, 0.4], wr: -1 }),
   s: S({ hip: [0, 0.72, 0.24], hr: [0.35, 0.25, 0], tr: [0.55, 0.35, 0], hd: [-0.2, 0, 0], L: [0.36, 0.95, 0.1], R: [0, 0.92, 0.9], eR: [-1, 0, 0], wr: 0.6, fL: [0.14, 0.085, 0.48], pR: 0.9 }),
 };
+/** Rána věcí drženou oběma rukama: nad hlavu a dolů. */
+const lift = (b: Beat): Beat => ({ ...b,
+  w: S({ hip: [0, 0.95, -0.08], hr: [-0.1, -0.1, 0], tr: [-0.28, 0, 0], L: [0.24, 1.9, -0.06], R: [-0.24, 1.9, -0.06], eL: [1, 0.1, 0.4], eR: [-1, 0.1, 0.4] }),
+  s: S({ hip: [0, 0.78, 0.2], hr: [0.3, 0, 0], tr: [0.42, 0, 0], hd: [-0.25, 0, 0], L: [0.24, 1.12, 0.78], R: [-0.24, 1.12, 0.78], eL: [1, -0.2, 0], eR: [-1, -0.2, 0], fL: [0.17, 0.085, 0.42], pR: 0.8 }),
+  f: S({ hip: [0, 0.72, 0.2], hr: [0.36, 0, 0], tr: [0.5, 0, 0], hd: [-0.25, 0, 0], L: [0.24, 0.86, 0.66], R: [-0.24, 0.86, 0.66], eL: [1, -0.2, 0], eR: [-1, -0.2, 0], fL: [0.17, 0.085, 0.42], pR: 0.8 }) });
 const both = (b: Beat): Beat => ({ ...b, w: S({ hip: [0, 0.98, -0.1], hr: [-0.12, -0.3, 0], tr: [-0.35, -0.2, 0], L: [0.02, 1.92, -0.12], R: [-0.14, 2, -0.16], eL: [1, 0.2, 0.3], eR: [-1, 0.2, 0.3], wr: -1 }), s: S({ hip: [0, 0.62, 0.22], hr: [0.5, 0, 0], tr: [0.62, 0, 0], hd: [-0.3, 0, 0], L: [0.06, 0.7, 0.74], R: [-0.06, 0.62, 0.84], eL: [1, 0, 0], eR: [-1, 0, 0], wr: 0.7, fL: [0.2, 0.085, 0.44], pR: 0.8 }) });
 const thrust: Beat = {
   w: S({ hip: [0, 0.84, -0.16], hr: [0.05, -1, 0], tr: [0.05, -0.5, 0], L: [0.2, 1.3, 0.42], R: [-0.3, 1.25, -0.35], wr: 1.1 }),
@@ -219,7 +236,7 @@ const dashCut: Beat = {
 
 export const BEATS: Record<MoveId, Beat[]> = {
   jab: [jab], cross: [cross], hook: [hook], overhand: [overhand], kick: [kick], round: [round], spin: [spin], sweep: [sweep], upper: [upper], side: [side],
-  shoulder: [shoulder], flying: [flying], airPunch: [airPunch], airKick: [airKick], fury: [whirl(0, 1.15), whirl(1, 1.35), burst], pipeA: [swingR], pipeB: [over],
+  shoulder: [shoulder], flying: [flying], airPunch: [airPunch], airKick: [airKick], fury: [whirl(0, 1.15), whirl(1, 1.35), burst], pipeA: [swingR], pipeB: [over], smash: [lift(over)],
   eJab: [jab], eCross: [cross], eKick: [kick], eHay: [overhand], eHead: [head], eSlam: [slam], ePipe: [over], ePipeS: [swingR], eSlide: [slide], eFly: [flying],
   eFlurry: [jab, cross, hook, overhand], bCharge: [charge], bAnchor: [anchorSpin], bDrop: [both(over)], bCleave: [swingR, swingL, over], bThrow: [throwB], bBelly: [belly],
   bCane: [swingR, swingL, over], bThrust: [thrust], bDash: [dashCut],

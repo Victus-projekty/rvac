@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { THINGS, type Thing } from './things.ts';
 import type { PickupKind, PropKind, Weapon } from './stages.ts';
 import { TEX, canvasTex } from './textures.ts';
 import type { JunkKind } from './world.ts';
@@ -21,6 +22,7 @@ const shadow = (g: THREE.Object3D) => { g.traverse((o) => { o.castShadow = o.rec
 /** Zbraň podél osy +Z, úchop v počátku. tip = kde končí (kvůli stopě). */
 export function weaponMesh(w: Weapon): { obj: THREE.Object3D; tip: number } {
   if (w === 'pipe') return { obj: shadow(grp(mesh(new THREE.CylinderGeometry(0.021, 0.021, 0.86, 12).rotateX(Math.PI / 2), steel(), 0, 0, 0.3), mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.07, 12).rotateX(Math.PI / 2), steel(), 0, 0, 0.71), mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.2, 12).rotateX(Math.PI / 2), matte('#241d18'), 0, 0, 0))), tip: 0.75 };
+  if (w === 'bottle') { const g = grp(junkMesh('bottle').obj); g.children[0].rotation.x = -Math.PI / 2; g.children[0].position.z = -0.075; g.children[0].rotation.y = 0; return { obj: shadow(g), tip: 0.16 }; }
   if (w === 'cane') return { obj: shadow(grp(mesh(new THREE.CylinderGeometry(0.013, 0.017, 0.98, 12).rotateX(Math.PI / 2), paint('#140d10', 0.2), 0, 0, 0.4), mesh(new THREE.SphereGeometry(0.042, 18, 14), gold(), 0, 0, -0.1), mesh(new THREE.CylinderGeometry(0.021, 0.021, 0.05, 14).rotateX(Math.PI / 2), gold(), 0, 0, -0.05), mesh(new THREE.ConeGeometry(0.018, 0.12, 10).rotateX(Math.PI / 2), steel(), 0, 0, 0.94))), tip: 0.98 };
   if (w === 'cleaver') { const s = new THREE.Shape(); s.moveTo(0, -0.02); s.lineTo(0.3, -0.03); s.lineTo(0.31, 0.12); s.quadraticCurveTo(0.16, 0.15, 0.01, 0.125); s.lineTo(0, -0.02); const g = new THREE.ExtrudeGeometry(s, { depth: 0.008, bevelEnabled: true, bevelSize: 0.004, bevelThickness: 0.003, bevelSegments: 1 }).rotateY(-Math.PI / 2).translate(0.004, 0, 0.08); return { obj: shadow(grp(mesh(g, steel()), mesh(new THREE.CapsuleGeometry(0.02, 0.15, 4, 10).rotateX(Math.PI / 2), matte('#3b2314'), 0, 0, 0))), tip: 0.4 }; }
   const g = grp(mesh(new THREE.CylinderGeometry(0.034, 0.034, 1.05, 14).rotateX(Math.PI / 2), steel(), 0, 0, 0.42)); // kotva
@@ -30,6 +32,12 @@ export function weaponMesh(w: Weapon): { obj: THREE.Object3D; tip: number } {
   return { obj: shadow(g), tip: 1.0 };
 }
 
+/** Věc se středem v počátku: stejná leží, nese se i letí. */
+export function thingMesh(k: Thing, id: number): THREE.Group {
+  const g = new THREE.Group();
+  if (k === 'pipe') { const p = weaponMesh('pipe').obj; p.position.z = -0.3; g.add(p); } else if (k === 'crate' || k === 'barrel' || k === 'bin') { const m = propMesh(k); m.position.y = -THINGS[k].h; g.add(m); } else g.add(junkMesh(k).obj);
+  g.userData.id = id; return g;
+}
 function crateGeo(): THREE.BufferGeometry {
   const g: THREE.BufferGeometry[] = [], b = (w: number, h: number, d: number, x: number, y: number, z: number, rz = 0) => { const q = new THREE.BoxGeometry(w, h, d); const u = q.attributes.uv as THREE.BufferAttribute; const o = Math.random(); for (let i = 0; i < u.count; i++) u.setXY(i, u.getX(i) * 0.55 + o, u.getY(i) * Math.max(0.17, h * 0.9) + Math.round(o * 6) / 6); if (rz) q.rotateZ(rz); g.push(q.translate(x, y, z)); };
   const S = 0.6;
@@ -95,8 +103,12 @@ export function junkMesh(k: JunkKind): JunkDef {
   }
 }
 /** Úlomky po rozbití. */
-export function fragments(k: PropKind): JunkDef[] {
+export function fragments(k: PropKind | 'chair' | 'box' | 'pot' | 'bottle'): JunkDef[] {
   const out: JunkDef[] = [], R = Math.random;
+  if (k === 'bottle') { for (let i = 0; i < 9; i++) { const s = 0.015 + R() * 0.03; out.push({ obj: mesh(new THREE.TetrahedronGeometry(s), mat('shard', () => new THREE.MeshPhysicalMaterial({ color: '#2f6a34', roughness: 0.08, clearcoat: 1 }))), shape: ['box', s * 0.6, s * 0.3, s * 0.6], mass: 0.05, y: 0.9 + R() * 0.4 }); } return out; }
+  if (k === 'pot') { for (let i = 0; i < 9; i++) { const g = new THREE.CylinderGeometry(0.15, 0.12, 0.1 + R() * 0.08, 4, 1, true, 0, 0.9).translate(-0.05, 0, -0.12); out.push({ obj: mesh(g, mat('terra2', () => new THREE.MeshStandardMaterial({ color: '#b5613a', roughness: 0.85, side: THREE.DoubleSide }))), shape: ['box', 0.05, 0.05, 0.012], mass: 0.2, y: 0.3 + R() * 0.4 }); } out.push({ obj: mesh(new THREE.IcosahedronGeometry(0.15, 1).scale(1, 0.85, 1), mat('leaf', () => new THREE.MeshStandardMaterial({ color: '#4c7a36', roughness: 0.8, flatShading: true }))), shape: ['ball', 0.13], mass: 0.3, y: 0.6 }); return out; }
+  if (k === 'box') { for (let i = 0; i < 6; i++) { const w = 0.18 + R() * 0.16; out.push({ obj: mesh(new THREE.BoxGeometry(w, 0.008, w), cardboard()), shape: ['box', w / 2, 0.006, w / 2], mass: 0.1, y: 0.3 + R() * 0.4 }); } return out; }
+  if (k === 'chair') { const m = paint('#b8402e', 0.5); out.push({ obj: mesh(new RoundedBoxGeometry(0.4, 0.035, 0.4, 2, 0.015), m), shape: ['box', 0.2, 0.018, 0.2], mass: 1, y: 0.6 }, { obj: mesh(new RoundedBoxGeometry(0.4, 0.22, 0.03, 2, 0.012), m), shape: ['box', 0.2, 0.11, 0.016], mass: 0.6, y: 0.8 }); for (let i = 0; i < 4; i++) out.push({ obj: mesh(new THREE.CylinderGeometry(0.013, 0.013, 0.45, 8), steel()), shape: ['cyl', 0.225, 0.014], mass: 0.3, y: 0.4 + R() * 0.4 }); return out; }
   if (k === 'crate') for (let i = 0; i < 15; i++) { const l = 0.2 + R() * 0.36, w = 0.05 + R() * 0.08, g = new THREE.BoxGeometry(l, 0.022, w), u = g.attributes.uv as THREE.BufferAttribute; for (let q = 0; q < u.count; q++) u.setXY(q, u.getX(q) * l + i, u.getY(q) * 0.15 + (i % 6) / 6); out.push({ obj: mesh(g, wood()), shape: ['box', l / 2, 0.012, w / 2], mass: 0.4, y: 0.05 + R() * 0.5 }); }
   else if (k === 'barrel') { for (let i = 0; i < 9; i++) { const g = new THREE.CylinderGeometry(0.275, 0.275, 0.24 + R() * 0.3, 8, 1, true, 0, 0.7).translate(-0.09, 0, -0.25); out.push({ obj: mesh(g, mat('bfr', () => new THREE.MeshStandardMaterial({ ...TEX.metal(), color: '#d96a28', metalness: 0.4, side: THREE.DoubleSide }))), shape: ['box', 0.1, 0.16, 0.02], mass: 0.7, y: 0.1 + R() * 0.6 }); } out.push({ obj: mesh(new THREE.CylinderGeometry(0.27, 0.27, 0.02, 24), steel()), shape: ['cyl', 0.012, 0.27], mass: 1, y: 0.8 }); } else {
     out.push({ obj: mesh(new THREE.CylinderGeometry(0.19, 0.29, 0.09, 24), mat('binlid', () => new THREE.MeshStandardMaterial({ ...TEX.metal(), color: '#4b6e5b', metalness: 0.5 }))), shape: ['cyl', 0.045, 0.27], mass: 1, y: 0.8 }, { obj: mesh(new THREE.CylinderGeometry(0.27, 0.22, 0.7, 24, 1, true), mat('binb', () => new THREE.MeshStandardMaterial({ ...TEX.metal(), color: '#5f8a72', metalness: 0.45, side: THREE.DoubleSide }))), shape: ['cyl', 0.35, 0.25], mass: 3, y: 0.38 });

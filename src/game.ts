@@ -1,11 +1,12 @@
 // Rváč – pravidla hry. Čistá logika bez kreslení: stejná běží v prohlížeči i u testovacího robota.
 import { MOVES, type Move, type MoveId } from './moves.ts';
+import { THINGS, type Big, type Loose, type Thing } from './things.ts';
 import { ENEMIES, STAGES, type EnemyDef, type EnemyKind, type PickupKind, type PropKind, type Stage, type Weapon } from './stages.ts';
 
 export const DT = 1 / 60, ZMIN = -1.75, ZMAX = 1.75, HALF = 5.2, GRAV = 17;
 export type State =
   | 'idle' | 'attack' | 'air' | 'dodge' | 'block' | 'hurt' | 'dizzy' | 'grab' | 'grabbed' | 'throw'
-  | 'fly' | 'down' | 'getup' | 'dead' | 'ride' | 'pickup' | 'taunt';
+  | 'fly' | 'down' | 'getup' | 'dead' | 'ride' | 'pickup' | 'taunt' | 'hurl';
 
 export interface Fighter {
   id: number; hero: boolean; kind: EnemyKind | 'hero'; def: EnemyDef | null; name: string;
@@ -18,13 +19,20 @@ export interface Fighter {
   hx: number; hz: number; hurtAt: 'head' | 'body' | 'legs'; hurtPow: number; hurtN: number; // směr a síla poslední rány
   flash: number; bounces: number; thrownBy: number; juggle: number;
   weapon: Weapon | null; weaponHp: number;
+  carry: Held | null; // velká věc v obou rukách
+  alert: number; // kolik snímků ještě zůstane ve střehu
   run: boolean; gone: boolean;
   // AI
   mode: 'enter' | 'hold' | 'strike' | 'retreat'; modeT: number; cool: number; token: boolean;
   combo: MoveId[]; ang: number; rad: number; strafe: number; passes: number; phase2: boolean; combosDone: number;
   hitBy: number; mash: number; tx: number; tz: number;
 }
-export interface Prop { id: number; kind: PropKind; x: number; y: number; z: number; vx: number; vz: number; vy: number; hp: number; r: number; drop: PickupKind | null; broken: boolean; roll: number; shake: number; hitSet: number[]; hx: number; hz: number }
+export interface Held { id: number; kind: Big; hp: number; drop: PickupKind | null }
+/** Věc ležící volně na ulici. V prohlížeči její polohu řídí fyzika předmětů. */
+export interface LooseItem { id: number; kind: Loose; x: number; y: number; z: number; r: number; hp: number; vx: number; vy: number; vz: number }
+/** Hozená nebo upuštěná věc ve vzduchu. */
+export interface Missile { id: number; kind: Thing; x: number; y: number; z: number; vx: number; vy: number; vz: number; t: number; hp: number; drop: PickupKind | null; harm: boolean; hitSet: number[] }
+export interface Prop { id: number; kind: PropKind; x: number; y: number; z: number; vx: number; vz: number; vy: number; hp: number; r: number; drop: PickupKind | null; broken: boolean; roll: number; shake: number; hitSet: number[]; hx: number; hz: number; lying?: boolean }
 export interface Pickup { id: number; kind: PickupKind; x: number; y: number; z: number; vy: number; vx: number; t: number; hp: number }
 export interface Shot { id: number; x: number; y: number; z: number; vx: number; vz: number; t: number; from: number; team: number; dmg: number; dead: boolean }
 export interface Ev { n: string; x: number; y: number; z: number; p: number; dx: number; dz: number; id: number }
@@ -33,7 +41,7 @@ export const NO_INPUT: Input = { x: 0, y: 0, punch: false, kick: false, jump: fa
 export type Phase = 'intro' | 'play' | 'clear' | 'over' | 'win';
 
 export interface Game {
-  stageIdx: number; stage: Stage; fighters: Fighter[]; hero: Fighter; props: Prop[]; pickups: Pickup[]; shots: Shot[];
+  stageIdx: number; stage: Stage; fighters: Fighter[]; hero: Fighter; props: Prop[]; pickups: Pickup[]; shots: Shot[]; loose: LooseItem[]; missiles: Missile[]; near: number;
   wrecks: { x: number; z: number; vx: number; t: number }[];
   events: Ev[]; phase: Phase; phaseT: number; t: number; cam: number;
   waveIdx: number; waveT: number; waveActive: boolean; spawned: number;
@@ -65,7 +73,7 @@ function mk(g: Game, kind: EnemyKind | 'hero', x: number, z: number): Fighter {
     hp: d?.hp ?? 100, maxHp: d?.hp ?? 100, r: 0.3 * s * (d ? d.mass ** 0.25 : 1), scale: s, mass: d?.mass ?? 1,
     state: 'idle', t: 0, dur: 0, move: null, hitSet: [], hitIdx: -1, landed: false, inv: 0, stagger: 0, guard: 100,
     hx: 1, hz: 0, hurtAt: 'head', hurtPow: 0, hurtN: 0, flash: 0, bounces: 0, thrownBy: 0, juggle: 0,
-    weapon: d?.weapon ?? null, weaponHp: 99, run: false, gone: false,
+    weapon: d?.weapon ?? null, weaponHp: 99, carry: null, alert: d ? 1e9 : 0, run: false, gone: false,
     mode: 'enter', modeT: 0, cool: 40, token: false, combo: [], ang: 0, rad: 2.3, strafe: 1, passes: 0, phase2: false, combosDone: 0, hitBy: 0, mash: 0, tx: 0, tz: 0,
   };
 }
@@ -73,7 +81,7 @@ const set = (f: Fighter, s: State, dur = 0) => { f.state = s; f.t = 0; f.dur = d
 
 export function newGame(stageIdx: number, seed: number): Game {
   const g = {
-    stageIdx, stage: STAGES[stageIdx], fighters: [], props: [], pickups: [], shots: [], wrecks: [], events: [], phase: 'intro', phaseT: 0, t: 0, cam: 5,
+    stageIdx, stage: STAGES[stageIdx], fighters: [], props: [], pickups: [], shots: [], loose: [], missiles: [], near: 0, wrecks: [], events: [], phase: 'intro', phaseT: 0, t: 0, cam: 5,
     waveIdx: 0, waveT: 0, waveActive: false, spawned: 0, lives: 2, score: 0, rage: 0, combo: 0, comboT: 0, bestCombo: 0, stop: 0, slow: 0, seed, nextId: 1,
     buf: { punch: 0, kick: 0, jump: 0, dodge: 0, special: 0 }, tapDir: 0, tapT: 0, lastX: 0, runDir: false, chain: '', chainT: 0, boss: null, go: 0, kills: 0,
   } as unknown as Game;
@@ -85,7 +93,8 @@ export function startStage(g: Game, i: number): void {
   g.stageIdx = i; g.stage = STAGES[i];
   g.hero = mk(g, 'hero', 1.2, 0.2);
   g.hero.hp = hp;
-  g.fighters = [g.hero]; g.pickups = []; g.shots = []; g.wrecks = []; g.boss = null;
+  g.fighters = [g.hero]; g.pickups = []; g.shots = []; g.missiles = []; g.near = 0; g.wrecks = []; g.boss = null;
+  g.loose = g.stage.loose.map((p) => ({ id: g.nextId++, kind: p.kind, x: p.x, y: p.y, z: p.z, r: p.r ?? 0, hp: THINGS[p.kind].hp, vx: 0, vy: 0, vz: 0 }));
   g.props = g.stage.props.map((p) => ({ id: g.nextId++, kind: p.kind, x: p.x, y: 0, z: p.z, vx: 0, vz: 0, vy: 0, hp: p.kind === 'barrel' ? 30 : p.kind === 'crate' ? 9 : 14, r: 0.34, drop: p.drop, broken: false, roll: 0, shake: 0, hitSet: [], hx: 0, hz: 0 }));
   g.phase = 'intro'; g.phaseT = 0; g.cam = HALF; g.waveIdx = 0; g.waveT = 0; g.waveActive = false; g.spawned = 0; g.combo = 0; g.comboT = 0; g.go = 0;
 }
@@ -222,11 +231,13 @@ export function hurt(g: Game, a: Fighter | null, v: Fighter, mv: Move, dx: numbe
   v.vx = (dx * mv.push * 1.6) / v.mass; v.vz = (dz * mv.push * 1.6) / v.mass;
 }
 function stun(g: Game, f: Fighter, dur: number, dx: number, dz: number) {
+  if (f.carry) letGo(g, f);
   f.token = false; f.combo = []; f.hx = dx; f.hz = dz; f.hurtPow = 0.7; f.hurtAt = 'head'; f.hurtN++;
   set(f, 'dizzy', dur); f.vx = dx * 1.6; f.vz = dz * 1.6;
   ev(g, 'dizzy', f, 1, 0, 0, f.id, 1.9);
 }
 function knock(g: Game, v: Fighter, dx: number, dz: number, push: number, pop: number) {
+  if (v.carry) letGo(g, v);
   set(v, 'fly'); v.token = false; v.combo = [];
   v.vx = dx * push; v.vz = dz * push * 0.7; v.vy = pop; v.y = Math.max(v.y, 0.02); v.bounces = 0; v.run = false;
   void g;
@@ -235,8 +246,8 @@ function releaseGrab(g: Game, f: Fighter) {
   const o = g.fighters.find((e) => e.id === f.hitBy && (e.state === 'grab' || e.state === 'grabbed'));
   if (o) { set(o, 'idle'); o.hitBy = 0; }
 }
-function spawnPickup(g: Game, kind: PickupKind, x: number, z: number) {
-  g.pickups.push({ id: g.nextId++, kind, x: clamp(x, 0.6, g.stage.length - 0.6), y: 0.6, z: clamp(z, ZMIN + 0.15, ZMAX - 0.15), vy: 3.4, vx: rr(g, -0.8, 0.8), t: 0, hp: 9 });
+function spawnPickup(g: Game, kind: PickupKind, x: number, z: number, hp = 9) {
+  g.pickups.push({ id: g.nextId++, kind, x: clamp(x, 0.6, g.stage.length - 0.6), y: 0.6, z: clamp(z, ZMIN + 0.15, ZMAX - 0.15), vy: 3.4, vx: rr(g, -0.8, 0.8), t: 0, hp });
 }
 function hitProp(g: Game, p: Prop, mv: Move, dx: number, dz: number) {
   p.hp -= mv.dmg; p.shake = 12; p.hx = dx; p.hz = dz; g.stop = Math.max(g.stop, 3);
@@ -287,8 +298,9 @@ function runAttack(g: Game, f: Fighter) {
       const nx = mv.arc === -1 ? dx / d : fx * 0.75 + (dx / d) * 0.25, nz = mv.arc === -1 ? dz / d : fz * 0.75 + (dz / d) * 0.25;
       const mul = f.hero ? 1 : 1 + g.stageIdx * 0.08;
       if (mv.dash && f.dur - f.t > 24 && f.move !== 'bDash') { f.vx *= 0.3; f.vz *= 0.3; f.t = Math.max(f.t, mv.dash[1]); }
-      hurt(g, f, e, mv, nx, nz, mul, lastHit);
-      if (f.hero && f.weapon === 'pipe' && mv.limb === 'weapon' && --f.weaponHp <= 0) { f.weapon = null; ev(g, 'pipebreak', f, 1, fx, fz, f.id, 1.2); }
+      hurt(g, f, e, mv, nx, nz, f.move === 'smash' && f.carry ? THINGS[f.carry.kind].hit / mv.dmg : mul, lastHit);
+      if (f.move === 'smash' && f.carry) { f.carry.hp--; if (f.carry.hp <= 0 && THINGS[f.carry.kind].brk) { const c = f.carry; f.carry = null; shatter(g, c.kind, c.drop, { x: f.x + fx * 0.8, z: f.z + fz * 0.8, y: 0.6 }, fx, fz, c.id); } }
+      if (f.hero && f.weapon && mv.limb === 'weapon' && --f.weaponHp <= 0) { if (f.weapon === 'bottle') shatter(g, 'bottle', null, { x: e.x - nx * 0.25, z: e.z - nz * 0.25, y: 1.3 }, fx, fz, 0); else ev(g, 'pipebreak', f, 1, fx, fz, f.id, 1.2); f.weapon = null; }
       if (f.state !== 'attack') return;
     }
     if (f.hero || mv.dash) for (const p of g.props) {
@@ -308,11 +320,96 @@ function runAttack(g: Game, f: Fighter) {
   if (f.t >= f.dur) set(f, f.y > 0 ? 'air' : 'idle');
 }
 
+// ── věci z ulice ─────────────────────────────────────────────────
+function shatter(g: Game, kind: Thing, drop: PickupKind | null, at: { x: number; y: number; z: number }, dx: number, dz: number, id: number) {
+  ev(g, 'break', at, THINGS[kind].brk ?? 1, dx, dz, id); g.score += 20;
+  if (drop) spawnPickup(g, drop, at.x, at.z);
+}
+interface Near { d: number; id: number; kind: Thing; x: number; y: number; z: number; hp: number; drop: PickupKind | null; from: 'pickup' | 'loose' | 'prop' }
+/** Nejbližší věc, na kterou hráč dosáhne; přednost má to, k čemu je otočený. */
+function reachable(g: Game, f: Fighter): Near | null {
+  let best: Near | null = null;
+  const see = (q: { id: number; x: number; y: number; z: number; hp: number }, kind: Thing, from: Near['from'], max: number, drop: PickupKind | null = null) => {
+    const d = dist(q, f), a = Math.abs(angDiff(yawTo(f, q), f.yaw));
+    if (d > max || (a > 1.7 && d > 0.45)) return;
+    const s = d + a * 0.25;
+    if (!best || s < best.d) best = { d: s, id: q.id, kind, x: q.x, y: q.y, z: q.z, hp: q.hp, drop, from };
+  };
+  for (const p of g.pickups) if (p.kind === 'pipe' && p.t > 20 && p.y <= 0.02) see(p, 'pipe', 'pickup', 0.85);
+  for (const p of g.loose) if (p.y < 1.4) see(p, p.kind, 'loose', 0.9);
+  for (const p of g.props) if (!p.broken && Math.hypot(p.vx, p.vz) < 1.2) see({ ...p, hp: THINGS[p.kind].hp }, p.kind, 'prop', 1.05, p.drop);
+  return best;
+}
+function lift(g: Game, f: Fighter, n: Near) {
+  // co je v ruce, nesmí zůstat ležet na zemi
+  if (n.from === 'pickup') g.pickups = g.pickups.filter((p) => p.id !== n.id); else if (n.from === 'loose') g.loose = g.loose.filter((p) => p.id !== n.id); else g.props = g.props.filter((p) => p.id !== n.id);
+  if (n.kind === 'pipe' || n.kind === 'bottle') { f.weapon = n.kind; f.weaponHp = n.hp; } else f.carry = { id: n.id, kind: n.kind, hp: n.hp, drop: n.drop };
+  f.yaw = f.wantYaw = yawTo(f, n); f.vx = f.vz = 0; g.chain = '';
+  set(f, 'pickup', f.carry ? 30 : 22);
+  ev(g, 'lift', n, THINGS[n.kind].heavy ? 2 : 1, 0, 0, n.id);
+}
+const release = (g: Game, f: Fighter, v: { vx: number; vy: number; vz: number }, y: number, ahead: number, harm: boolean) => {
+  const c = f.carry, kind: Thing = c?.kind ?? (f.weapon as 'pipe' | 'bottle');
+  g.missiles.push({ id: c?.id ?? g.nextId++, kind, x: f.x + Math.sin(f.yaw) * ahead, y: f.y + y, z: clamp(f.z + Math.cos(f.yaw) * ahead, ZMIN, ZMAX), ...v, t: 0, hp: c?.hp ?? f.weaponHp, drop: c?.drop ?? null, harm, hitSet: [f.id] });
+  f.carry = null; if (!c) f.weapon = null;
+};
+/** Upustí věc před sebe, nikomu tím neublíží. */
+function letGo(g: Game, f: Fighter) { if (f.carry) release(g, f, { vx: Math.sin(f.yaw) * 1.1, vy: 0.4, vz: Math.cos(f.yaw) * 0.6 }, THINGS[f.carry.kind].over ? 1.6 : 1, 0.4, false); }
+const HURL_AT = 11;
+function hurl(g: Game, f: Fighter, ix: number, iz: number) {
+  const t = pickTarget(g, f, ix, iz, 7);
+  f.yaw = f.wantYaw = t ? yawTo(f, t) : ix || iz ? Math.atan2(ix, iz) : f.yaw;
+  f.hitBy = t?.id ?? 0; f.run = false; g.chain = ''; set(f, 'hurl', 34); ev(g, 'whooshH', f, 1, 0, 0, f.id, 1.4);
+}
+function hurlNow(g: Game, f: Fighter) {
+  if (!f.carry && !f.weapon) return;
+  const d = THINGS[f.carry?.kind ?? (f.weapon as Thing)], t = g.fighters.find((e) => e.id === f.hitBy && alive(e));
+  if (t) f.yaw = f.wantYaw = yawTo(f, t);
+  const y0 = 1.62, T = t ? Math.max(0.12, (dist(f, t) - 0.5) / d.speed) : 0.55, vy = t ? clamp((1.1 - y0 + 7 * T * T) / T, -1.5, 4.2) : 2.2;
+  release(g, f, { vx: Math.sin(f.yaw) * d.speed, vy, vz: Math.cos(f.yaw) * d.speed }, y0, 0.5, true);
+  ev(g, 'throw', f, 1, Math.sin(f.yaw), Math.cos(f.yaw), f.id, 1.4);
+}
+function stepMissiles(g: Game) {
+  const out: Missile[] = [];
+  for (const s of g.missiles) {
+    const d = THINGS[s.kind];
+    s.t++; s.vy -= 14 * DT; s.x += s.vx * DT; s.y += s.vy * DT; s.z += s.vz * DT;
+    if (s.z < ZMIN || s.z > ZMAX) { s.z = clamp(s.z, ZMIN, ZMAX); s.vz *= -0.3; }
+    if (s.x < 0.5 || s.x > g.stage.length - 0.5) { s.x = clamp(s.x, 0.5, g.stage.length - 0.5); s.vx *= -0.3; }
+    let gone = false; const sp = Math.hypot(s.vx, s.vz) || 1, nx = s.vx / sp, nz = s.vz / sp;
+    if (s.harm && sp > 2) {
+      for (const e of g.fighters) {
+        if (gone || e.hero || !standing(e) || e.state === 'ride' || s.hitSet.includes(e.id) || dist(e, s) > e.r + d.w + 0.12 || s.y > e.y + 1.95 * e.scale || s.y < e.y) continue;
+        s.hitSet.push(e.id);
+        hurt(g, g.hero, e, { ...MOVES.overhand, limb: 'body', at: s.y > 1.3 ? 'head' : 'body', dmg: d.throwDmg, push: d.heavy ? 5.5 : 3.6, pop: d.heavy ? 3.2 : 2.4, stop: d.heavy ? 9 : 6 }, nx, nz);
+        s.hp--; s.vx *= d.heavy ? 0.4 : -0.2; s.vz *= 0.3; s.vy = 1.6;
+        if (d.brk && (s.hp <= 0 || s.kind === 'crate')) { shatter(g, s.kind, s.drop, s, nx, nz, s.id); gone = true; }
+      }
+      for (const p of g.props) if (!gone && !p.broken && !s.hitSet.includes(p.id) && s.y < 0.95 && dist(p, s) < p.r + d.w) { s.hitSet.push(p.id); hitProp(g, p, { ...MOVES.overhand, dmg: d.throwDmg }, nx, nz); s.vx *= 0.3; }
+    }
+    const rest = s.kind === 'barrel' ? 0.28 : d.h;
+    if (!gone && s.y <= rest && s.vy < 0) { // dopad
+      gone = true;
+      if (s.harm) s.hp--;
+      if (d.brk && s.harm && (s.hp <= 0 || s.kind === 'crate' || s.kind === 'pot')) shatter(g, s.kind, s.drop, s, nx, nz, s.id);
+      else {
+        ev(g, d.heavy || s.kind === 'pipe' ? 'metal' : 'land', s, 1, nx, nz, s.id);
+        if (s.kind === 'pipe') { if (s.hp > 0) spawnPickup(g, 'pipe', s.x, s.z, s.hp); } else if (s.kind === 'crate' || s.kind === 'barrel' || s.kind === 'bin') {
+          const roll = s.kind === 'barrel' && s.harm;
+          g.props.push({ id: s.id, kind: s.kind, x: s.x, y: 0, z: s.z, vx: roll ? s.vx * 0.8 : 0, vz: roll ? s.vz * 0.4 : 0, vy: 0, hp: s.kind === 'barrel' ? 30 : s.kind === 'crate' ? 9 : 14, r: 0.34, drop: s.drop, broken: false, roll: 0, shake: 8, hitSet: s.hitSet.slice(), hx: nx, hz: nz, lying: roll });
+        } else g.loose.push({ id: s.id, kind: s.kind, x: s.x, y: s.y, z: s.z, r: 0, hp: Math.max(1, s.hp), vx: s.vx * 0.6, vy: Math.min(2, -s.vy * 0.3), vz: s.vz * 0.6 });
+      }
+    }
+    if (!gone) out.push(s);
+  }
+  g.missiles = out;
+}
+
 // ── hráč ─────────────────────────────────────────────────────────
 const LIGHT = ['jab', 'cross', 'hook', 'overhand'] as const;
 const HEAVY = ['kick', 'round', 'spin'] as const;
 function nextMove(g: Game, k: 'L' | 'H', f: Fighter): MoveId {
-  if (f.weapon === 'pipe') { const n = g.chain.length; g.chain += k; return n % 2 || k === 'H' ? 'pipeB' : 'pipeA'; }
+  if (f.weapon) { const n = g.chain.length; g.chain += k; return n % 2 || k === 'H' ? 'pipeB' : 'pipeA'; }
   const c = g.chain;
   g.chain += k;
   if (k === 'L') return c.endsWith('H') ? 'cross' : LIGHT[Math.min(3, c.length)];
@@ -345,10 +442,11 @@ function controlHero(g: Game, inp: Input) {
   const can = free(f) || inCancel;
 
   if (b.special && g.rage >= 50 && (can || f.state === 'hurt' || mv && f.move !== 'fury') && f.y <= 0) {
+    if (f.carry) letGo(g, f);
     g.rage -= 50; b.special = 0; g.chain = ''; attack(g, f, 'fury'); f.inv = 66; ev(g, 'fury', f, 1, 0, 0, f.id, 1); g.slow = 14; return;
   }
   if (b.dodge && (can || early || (mv && f.landed && !mv.air && f.y <= 0)) && f.y <= 0) {
-    b.dodge = 0; b.punch = b.kick = 0;
+    b.dodge = 0; b.punch = b.kick = 0; if (f.carry) letGo(g, f);
     let dx = ix, dz = iz;
     if (!dx && !dz) { dx = -Math.sin(f.yaw); dz = -Math.cos(f.yaw); }
     const l = Math.hypot(dx, dz);
@@ -360,6 +458,7 @@ function controlHero(g: Game, inp: Input) {
   }
   if (f.state === 'air') {
     f.vx += (ix * 3.6 - f.vx) * 0.05; f.vz += (iz * 2.4 - f.vz) * 0.05;
+    if (f.carry) return;
     if (b.punch) { b.punch = 0; attack(g, f, 'airPunch', ix, iz); } else if (b.kick) { b.kick = 0; attack(g, f, 'airKick', ix, iz); f.vx = Math.sin(f.yaw) * 5.2; f.vz = Math.cos(f.yaw) * 3; f.vy = Math.min(f.vy, 1.2); }
     return;
   }
@@ -368,6 +467,8 @@ function controlHero(g: Game, inp: Input) {
     if (b.punch || b.kick) {
       const k = b.punch >= b.kick ? 'L' : 'H';
       b.punch = b.kick = 0;
+      if (k === 'H' && (f.weapon || f.carry)) { hurl(g, f, ix, iz); return; }
+      if (f.carry) { attack(g, f, 'smash', ix, iz); g.chain = ''; return; }
       if (f.run && Math.hypot(f.vx, f.vz) > 3.6) { attack(g, f, k === 'L' ? 'shoulder' : 'flying', ix, iz); g.chain = ''; return; }
       // chycení: soupeř je otřesený, nebo držíš kryt
       if (k === 'L') {
@@ -375,19 +476,19 @@ function controlHero(g: Game, inp: Input) {
         if (t && !t.def?.heavy && t.y <= 0 && !g.chain && (t.state === 'dizzy' || (inp.block && t.state !== 'attack'))) {
           set(f, 'grab', 130); set(t, 'grabbed'); f.hitBy = t.id; t.hitBy = f.id; f.combosDone = 0; f.yaw = f.wantYaw = yawTo(f, t); t.token = false; ev(g, 'grab', f, 1, 0, 0, f.id, 1.2); return;
         }
-        const near = g.pickups.find((p) => p.t > 20 && p.y <= 0.02 && dist(p, f) < 0.75);
-        if (near && near.kind === 'pipe' && !f.weapon && !pickTarget(g, f, 0, 0, 1.6)) { take(g, near); set(f, 'pickup', 20); return; }
+        if (!f.weapon && !g.chain && (inp.block ? !t : !pickTarget(g, f, 0, 0, 1.6))) { const n = reachable(g, f); if (n) { lift(g, f, n); return; } }
       }
       attack(g, f, nextMove(g, k, f), ix, iz);
       g.chainT = 52;
       return;
     }
+    if (inp.block && f.carry) { letGo(g, f); return; }
     if (inp.block) { if (f.state !== 'block') set(f, 'block'); f.vx *= 0.75; f.vz *= 0.75; const t = pickTarget(g, f, ix, iz, 4); if (t) f.wantYaw = yawTo(f, t); else if (len) f.wantYaw = Math.atan2(ix, iz); return; }
     if (f.state === 'block') { if (f.t > 7) set(f, 'idle'); else return; }
     if (inCancel) { if (len < 0.2 && f.t < f.dur) return; if (f.t < mv!.cancel + 6) return; set(f, 'idle'); }
     // chůze a běh
-    f.run = len > 0.3 && (g.runDir || inp.run) && Math.abs(ix) > 0.2;
-    const sp = f.run ? 5.3 : 2.75;
+    f.run = len > 0.3 && (g.runDir || inp.run) && Math.abs(ix) > 0.2 && !(f.carry && THINGS[f.carry.kind].heavy);
+    const sp = f.run ? 5.3 : f.carry && THINGS[f.carry.kind].heavy ? 1.8 : f.alert > 0 || g.waveActive ? 2.75 : 2.05;
     const tvx = ix * sp, tvz = iz * (f.run ? 3 : 2.3);
     const acc = len ? 0.2 : 0.24;
     f.vx += (tvx - f.vx) * acc; f.vz += (tvz - f.vz) * acc;
@@ -424,11 +525,10 @@ function doThrow(g: Game, f: Fighter, v: Fighter, ix: number, iz: number, dmg: n
 }
 function take(g: Game, p: Pickup) {
   const h = g.hero;
-  p.t = -1;
+  p.t = -9; // vyřadí se na konci kroku
   if (p.kind === 'food') h.hp = Math.min(h.maxHp, h.hp + 40);
-  else if (p.kind === 'coin') g.score += 500;
-  else { h.weapon = 'pipe'; h.weaponHp = p.hp; }
-  ev(g, 'pickup', p, p.kind === 'food' ? 1 : p.kind === 'coin' ? 2 : 3, 0, 0, h.id, 0.6);
+  else g.score += 500;
+  ev(g, 'pickup', p, p.kind === 'food' ? 1 : 2, 0, 0, h.id, 0.6);
 }
 
 // ── soupeři ──────────────────────────────────────────────────────
@@ -560,6 +660,7 @@ function stepBody(g: Game, f: Fighter) {
     case 'dizzy': case 'taunt': f.vx *= 0.88; f.vz *= 0.88; if (f.t >= f.dur) { set(f, 'idle'); f.stagger = 0; } break;
     case 'dodge': if (f.t > 11) { f.vx *= 0.86; f.vz *= 0.86; } if (f.t >= f.dur) set(f, 'idle'); break;
     case 'throw': case 'pickup': f.vx *= 0.8; f.vz *= 0.8; if (f.t >= f.dur) set(f, 'idle'); break;
+    case 'hurl': f.vx *= 0.8; f.vz *= 0.8; if (f.t === HURL_AT) hurlNow(g, f); if (f.t >= f.dur) set(f, 'idle'); break;
     case 'down':
       f.vx *= 0.9; f.vz *= 0.9; f.inv = 2;
       if (f.hp <= 0) { set(f, 'dead', 150); break; }
@@ -656,6 +757,9 @@ export function update(g: Game, inp: Input): void {
   }
   g.t++;
   const h = g.hero;
+  if (h.alert > 0) h.alert--;
+  if (['attack', 'block', 'hurt', 'dizzy', 'grab', 'throw'].includes(h.state) || g.fighters.some((e) => !e.hero && alive(e) && dist(e, h) < 3.6)) h.alert = 70;
+  g.near = g.phase === 'play' && h.state === 'idle' && !h.weapon && !h.carry && !pickTarget(g, h, 0, 0, 1.6) ? reachable(g, h)?.id ?? 0 : 0;
   if (g.phase === 'over' || g.phase === 'win') { for (const f of g.fighters) stepBody(g, f); return; }
   if (g.phase === 'intro' && (inp.x || inp.y || inp.punch || inp.kick || inp.jump || inp.dodge || inp.special)) g.phase = 'play'; // hráč nečeká na konec úvodu
   if (g.phase === 'intro') {
@@ -686,6 +790,7 @@ export function update(g: Game, inp: Input): void {
   for (const f of g.fighters) { if (f.state === 'ride') { if (f.flash > 0) f.flash--; rideStep(g, f); } else stepBody(g, f); }
   separate(g);
   stepProps(g);
+  stepMissiles(g);
   for (const p of g.pickups) {
     p.t++; p.vy -= 14 * DT; p.y += p.vy * DT; p.x += p.vx * DT;
     if (p.y <= 0) { p.y = 0; p.vy = p.vy < -1.5 ? -p.vy * 0.35 : 0; p.vx *= 0.6; }
@@ -710,7 +815,7 @@ export function update(g: Game, inp: Input): void {
   // smrt hráče
   if (h.state === 'dead' && h.t === 90) {
     if (g.lives > 0) {
-      g.lives--; h.hp = h.maxHp; set(h, 'getup', 40); h.inv = 150; g.rage = Math.max(g.rage, 50); h.weapon = null; ev(g, 'respawn', h, 1, 0, 0, h.id, 1);
+      g.lives--; h.hp = h.maxHp; set(h, 'getup', 40); h.inv = 150; g.rage = Math.max(g.rage, 50); h.weapon = null; h.carry = null; ev(g, 'respawn', h, 1, 0, 0, h.id, 1);
       for (const e of g.fighters) if (!e.hero && standing(e) && dist(e, h) < 3.2 && e.state !== 'ride') { const l = dist(e, h) || 1; e.token = false; knock(g, e, (e.x - h.x) / l, (e.z - h.z) / l, 5, 3); }
     } else { g.phase = 'over'; g.phaseT = 0; ev(g, 'gameover', h); }
   }

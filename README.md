@@ -13,6 +13,7 @@ Pouliční 3D bojovka v prohlížeči. Vojta projde čtyři čtvrti (Nádraží,
 | Shift | úhyb, při podržení běh |
 | L (V) | kryt, těsně před ranou odražení |
 | L + J | chycení, pak J koleno, K hod |
+| J u věci | zvednout; s věcí v ruce J praští, K hodí, L odloží |
 | I (F) | furie |
 | Esc (P), M | pauza, zvuk |
 
@@ -36,6 +37,7 @@ npm run build    # typy + sestavení do dist/
 - `mat.ts`, `locks.ts`, `soft.ts`: látky, záhyby, švy a kůže; vlasy a vousy; vlající kabát, zástěra a culík.
 - `poses.ts`, `anim.ts`, `ragdoll.ts`: pózy, plynulé přechody, chůze s chodidly na zemi, fyzikální pády.
 - `puddles.ts`: tvar kaluží, společný pro odrazy i šplouchání.
+- `things.ts`: věci, které jde sebrat, praštit s nimi a hodit je.
 - `world.ts`, `textures.ts`, `models.ts`: čtvrti, povrchy, předměty.
 - `physics.ts`: krabice, trosky a skútry přes Rapier. Na výsledek souboje nemají vliv.
 - `render.ts`, `fx.ts`: Three.js, stíny, odrazy v kalužích, bloom, kamera, jiskry a prach. Při nízkém počtu snímků se kvalita sama sníží.

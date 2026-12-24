@@ -1,8 +1,9 @@
 // Protivníci, čtyři čtvrti a jejich vlny.
 import type { MoveId } from './moves.ts';
+import type { Loose } from './things.ts';
 
 export type EnemyKind = 'thug' | 'pipe' | 'brute' | 'biker' | 'fast' | 'boss1' | 'boss2' | 'boss3' | 'boss4';
-export type Weapon = 'pipe' | 'anchor' | 'cleaver' | 'cane';
+export type Weapon = 'pipe' | 'bottle' | 'anchor' | 'cleaver' | 'cane';
 
 export interface EnemyDef {
   name: string; title?: string;
@@ -36,8 +37,9 @@ export interface Wave { at: number; spawns: Spawn[] }
 export type PropKind = 'bin' | 'crate' | 'barrel';
 export type PickupKind = 'food' | 'pipe' | 'coin';
 export interface PropDef { x: number; z: number; kind: PropKind; drop: PickupKind | null }
+export interface LooseDef { kind: Loose; x: number; y: number; z: number; r?: number }
 export type Theme = 'station' | 'docks' | 'market' | 'roof';
-export interface Stage { name: string; sub: string; theme: Theme; length: number; waves: Wave[]; props: PropDef[] }
+export interface Stage { name: string; sub: string; theme: Theme; length: number; waves: Wave[]; props: PropDef[]; loose: LooseDef[] }
 
 // "2thug R, pipe L@60" = dva Mikiny zprava, pak Trubkař zleva o 60 snímků později
 function wave(at: number, spec: string): Wave {
@@ -59,17 +61,25 @@ const P = (s: string): PropDef[] => s.split(',').map((e) => {
   return { kind: kind as PropKind, x: Number(x), z: Number(z), drop: drop ? (drop as PickupKind) : null };
 });
 
+// "chair 14 .5" = židle na zemi; stoh() naskládá věci na sebe ke zdi
+const I = (s: string): LooseDef[] => s.split(',').map((e) => { const [kind, x, z, y, r] = e.trim().split(' '); return { kind: kind as Loose, x: Number(x), z: Number(z), y: Number(y ?? 0.25), r: r ? Number(r) : undefined }; });
+const boxes = (xs: number[]) => xs.flatMap((x) => I(`box ${x} -1.95 .2, box ${x + 0.45} -1.85 .2, box ${x + 0.2} -1.9 .62`));
+
 export const STAGES: Stage[] = [
   { name: 'Nádraží', sub: 'Půlnoc na posledním nástupišti', theme: 'station', length: 50,
     waves: [wave(8, '2thug R'), wave(18, 'thug L, 2thug R@40'), wave(28.5, 'pipe R, thug L, thug R@120'), wave(42, 'boss1 R, thug L@420, thug R@420')],
-    props: P('bin 12.5 -1.5 coin, crate 15 -1.3, crate 15.7 -1.6 food, bin 22.5 1.3 coin, barrel 24.5 -0.9, bin 34 -1.5 food, crate 35.2 1.4 food, barrel 38.5 1.2, barrel 45.5 -1.3') },
+    props: P('bin 12.5 -1.5 coin, crate 15 -1.3, crate 15.7 -1.6 food, bin 22.5 1.3 coin, barrel 24.5 -0.9, bin 34 -1.5 food, crate 35.2 1.4 food, barrel 38.5 1.2, barrel 45.5 -1.3'),
+    loose: [...boxes([11, 31.4]), ...I('box 11.2 -1.88 1, cone 20 1.6, cone 20.8 1.55, cone 41 1.5, bottle 7.2 -.9, bottle 9.6 1.1, bag 6.2 -1.6, bottle 17.4 .9, chair 19.2 -1.6, bottle 27 -1.2, bag 30.2 1.3, chair 29.6 -1.6 .45 2, bottle 39.6 -.8, bottle 43.8 1.2, chair 44.2 -1.6')] },
   { name: 'Přístav', sub: 'Mezi kontejnery u řeky', theme: 'docks', length: 62,
     waves: [wave(8.5, 'biker R, thug L@80'), wave(19, '2fast R, thug L@60'), wave(30, 'biker L, biker R@90, pipe R@60'), wave(41, '2thug L, brute R@80'), wave(54, 'boss2 R, fast L@480, thug R@200')],
-    props: P('barrel 13 1.2 food, barrel 14 -1.4, crate 15 -1.5, crate 24 -1.4 pipe, crate 24.8 -1.2, barrel 26 0.9 coin, barrel 35 1.3 coin, crate 36 -1.5 food, barrel 37 -0.8, crate 46 -1.3 food, crate 46.8 -1.5 pipe, barrel 47.5 1.1, barrel 57.5 -1.3, crate 51 -1.6 food') },
+    props: P('barrel 13 1.2 food, barrel 14 -1.4, crate 15 -1.5, crate 24 -1.4 pipe, crate 24.8 -1.2, barrel 26 0.9 coin, barrel 35 1.3 coin, crate 36 -1.5 food, barrel 37 -0.8, crate 46 -1.3 food, crate 46.8 -1.5 pipe, barrel 47.5 1.1, barrel 57.5 -1.3, crate 51 -1.6 food'),
+    loose: [...boxes([21.5, 43]), ...[10, 28, 33, 50].flatMap((x) => I(`tyre ${x} -1.85 .12, tyre ${x + 0.05} -1.83 .32, tyre ${x - 0.03} -1.86 .52`)), ...I('bottle 7.4 .8, buoy 9 -1.3, bottle 18 -1, buoy 20.4 1.3, tyre 18.6 1.2 .12, bottle 29.4 .9, buoy 31.6 -1.4, bottle 40 -.9, tyre 42.6 1.3 .12, bottle 52.6 1.1, buoy 55.4 -1.2, tyre 56 1.2 .12')] },
   { name: 'Tržnice', sub: 'Zavírá se, ale obchod jde dál', theme: 'market', length: 62,
     waves: [wave(8.5, '2thug R, fast L@60'), wave(19, 'brute R, pipe L@60'), wave(30, '2fast L, 2thug R@40'), wave(41, 'brute L, pipe R@60, thug R@120'), wave(54, 'boss3 R, thug L@420, pipe R@300')],
-    props: P('crate 13 -1.4 food, crate 13.8 -1.6, crate 13.4 1.4 coin, bin 24 -1.5 coin, crate 25 1.3 food, crate 25.8 1.1, barrel 35 -1.2, crate 36 -1.5 food, crate 36.6 1.4 pipe, crate 46 1.2 pipe, crate 47 -1.5 food, crate 47.7 -1.4, barrel 50.5 1.3, crate 58 -1.5 food') },
+    props: P('crate 13 -1.4 food, crate 13.8 -1.6, crate 13.4 1.4 coin, bin 24 -1.5 coin, crate 25 1.3 food, crate 25.8 1.1, barrel 35 -1.2, crate 36 -1.5 food, crate 36.6 1.4 pipe, crate 46 1.2 pipe, crate 47 -1.5 food, crate 47.7 -1.4, barrel 50.5 1.3, crate 58 -1.5 food'),
+    loose: [...boxes([9.2, 24.6, 36.6, 51.5]), ...[16.5, 32, 44, 56].flatMap((x) => I(`chair ${x} -1.7 .45, chair ${x + 0.9} -1.6 .45 2.4, pot ${x + 0.46} -1.9 .2`)), ...[9.2, 24.6, 36.6, 51.5].flatMap((x) => I(`bag ${x - 0.5} -1.8`)), ...I('chair 7.6 -1.5 .45, bottle 10.4 1.1, pot 19.6 -1.6, bottle 20.6 1, pot 29.2 1.4, bottle 40.4 -1, chair 42 1.4 .45 1.2, pot 53 -1.5, bottle 54.6 1.1')] },
   { name: 'Střechy', sub: 'Svítá. Baron čeká nahoře.', theme: 'roof', length: 60,
     waves: [wave(8.5, '2fast R, thug L@40'), wave(19, 'brute L, pipe R, fast R@80'), wave(30, '2thug L, 2fast R@60, pipe L@120'), wave(41, 'brute R, fast L@100, pipe L@60, biker R@60'), wave(52, 'boss4 R, fast L@560, thug R@200')],
-    props: P('barrel 13 1.2 food, crate 14 -1.5, crate 24 -1.4 pipe, crate 24.8 1.3 food, barrel 26 -0.8, barrel 35 1.2 food, crate 36 -1.4 coin, barrel 36.8 0.6, crate 46 -1.4 food, crate 46.7 -1.5 food, barrel 47.5 1.2, crate 56.5 -1.5 food') },
+    props: P('barrel 13 1.2 food, crate 14 -1.5, crate 24 -1.4 pipe, crate 24.8 1.3 food, barrel 26 -0.8, barrel 35 1.2 food, crate 36 -1.4 coin, barrel 36.8 0.6, crate 46 -1.4 food, crate 46.7 -1.5 food, barrel 47.5 1.2, crate 56.5 -1.5 food'),
+    loose: [...boxes([20, 34.6, 50.6]), ...[10.6, 23, 39.4, 46.6].flatMap((x) => I(`pot ${x} -1.85 .2, pot ${x + 0.45} -1.9 .2`)), ...[16.4, 30.6, 54.4].flatMap((x) => I(`chair ${x} -1.65 .45, bottle ${x + 0.5} -1.5 .15, bottle ${x + 0.65} -1.6 .15`)), ...I('chair 7.8 1.3 .45 .8, bottle 9.4 -1, bottle 20 1.2, chair 29 1.3 .45 2, pot 41.8 1.3, bottle 42.4 -1.1, chair 51.4 1.3 .45, pot 53 1.4')] },
 ];

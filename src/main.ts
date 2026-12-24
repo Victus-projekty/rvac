@@ -114,8 +114,8 @@ function menuBack() { back?.(); }
 function closeMenu() { menuOn = false; $('menu').className = ''; if (screen === 'play') document.body.classList.add('play'); }
 
 const MOVES_HTML = () => `<ul class="moves">${(isTouch
-  ? [['ÚDER ×4', 'řada úderů'], ['KOP ×3', 'řada kopů'], ['ÚDER, KOP', 'podmet'], ['ÚDER ×2, KOP', 'zvedák do vzduchu'], ['ÚDER ×3, KOP', 'kop stranou'], ['ÚHYB', 'na poslední chvíli zpomalí čas'], ['JOYSTICK za okraj', 'běh, z něj výpad nebo skokový kop'], ['KRYT', 'těsně před ranou ji odrazí'], ['KRYT + ÚDER', 'chytit, pak ÚDER koleno, KOP hod'], ['FURIE', 'stojí půl žlutého ukazatele']]
-  : [['<kbd>J</kbd> ×4', 'řada úderů'], ['<kbd>K</kbd> ×3', 'řada kopů'], ['<kbd>J</kbd> <kbd>K</kbd>', 'podmet'], ['<kbd>J</kbd> <kbd>J</kbd> <kbd>K</kbd>', 'zvedák do vzduchu'], ['<kbd>J</kbd> <kbd>J</kbd> <kbd>J</kbd> <kbd>K</kbd>', 'kop stranou'], ['<kbd>mezerník</kbd>', 'skok, ve vzduchu úder nebo kop'], ['<kbd>Shift</kbd>', 'úhyb, na poslední chvíli zpomalí čas'], ['<kbd>Shift</kbd> podržet', 'běh, z něj výpad nebo skokový kop'], ['<kbd>L</kbd>', 'kryt, těsně před ranou ji odrazí'], ['<kbd>L</kbd> + <kbd>J</kbd>', 'chytit, pak <kbd>J</kbd> koleno, <kbd>K</kbd> hod'], ['<kbd>I</kbd>', 'furie, stojí půl žlutého ukazatele'], ['<kbd>M</kbd> <kbd>Esc</kbd>', 'zvuk, pauza']]
+  ? [['ÚDER ×4', 'řada úderů'], ['KOP ×3', 'řada kopů'], ['ÚDER, KOP', 'podmet'], ['ÚDER ×2, KOP', 'zvedák do vzduchu'], ['ÚDER ×3, KOP', 'kop stranou'], ['ÚHYB', 'na poslední chvíli zpomalí čas'], ['JOYSTICK za okraj', 'běh, z něj výpad nebo skokový kop'], ['KRYT', 'těsně před ranou ji odrazí'], ['KRYT + ÚDER', 'chytit, pak ÚDER koleno, KOP hod'], ['ÚDER u věci', 'zvednout, pak ÚDER praští, KOP hodí, KRYT odloží'], ['FURIE', 'stojí půl žlutého ukazatele']]
+  : [['<kbd>J</kbd> ×4', 'řada úderů'], ['<kbd>K</kbd> ×3', 'řada kopů'], ['<kbd>J</kbd> <kbd>K</kbd>', 'podmet'], ['<kbd>J</kbd> <kbd>J</kbd> <kbd>K</kbd>', 'zvedák do vzduchu'], ['<kbd>J</kbd> <kbd>J</kbd> <kbd>J</kbd> <kbd>K</kbd>', 'kop stranou'], ['<kbd>mezerník</kbd>', 'skok, ve vzduchu úder nebo kop'], ['<kbd>Shift</kbd>', 'úhyb, na poslední chvíli zpomalí čas'], ['<kbd>Shift</kbd> podržet', 'běh, z něj výpad nebo skokový kop'], ['<kbd>L</kbd>', 'kryt, těsně před ranou ji odrazí'], ['<kbd>L</kbd> + <kbd>J</kbd>', 'chytit, pak <kbd>J</kbd> koleno, <kbd>K</kbd> hod'], ['<kbd>J</kbd> u věci', 'zvednout, pak <kbd>J</kbd> praští, <kbd>K</kbd> hodí, <kbd>L</kbd> odloží'], ['<kbd>I</kbd>', 'furie, stojí půl žlutého ukazatele'], ['<kbd>M</kbd> <kbd>Esc</kbd>', 'zvuk, pauza']]
 ).map(([a, b]) => `<li><b>${a}</b> ${b}</li>`).join('')}</ul>`;
 const optItems = (again: (k: number) => void, at: number): Item[] => [
   { t: 'Zvuk', s: isMuted() ? 'vypnutý' : 'zapnutý', f: () => { toggleMute(); again(at); } },
@@ -165,6 +165,8 @@ function tutorial(g: Game) {
   if (g.waveIdx === 1 && !g.waveActive) hint('run', isTouch ? 'Přetáhni joystick za okraj a poběžíš.' : 'Podrž <kbd>Shift</kbd> a běž.', 5);
   if (g.waveActive && g.waveIdx === 1 && g.waveT > 80) hint('dodge', `${K('Shift', 'ÚHYB')} úhyb, ${K('L', 'KRYT')} kryt.`, 6);
   if (g.fighters.some((f) => !f.hero && f.state === 'dizzy' && !f.def?.heavy)) hint('grab', `Otřeseného soupeře chytíš: ${K('J', 'ÚDER')}, pak ${K('K', 'KOP')} hod.`, 5);
+  if (g.near) hint('lift', `${K('J', 'ÚDER')} zvedne věc, na kterou dosáhneš.`, 5);
+  if (g.hero.carry || g.hero.weapon) hint('hurl', `${K('J', 'ÚDER')} s ní praští, ${K('K', 'KOP')} ji hodí.`, 5);
   if (g.rage >= 50) hint('fury', `Furie je připravená: ${K('I', 'FURIE')}.`, 5);
   if (g.events.some((e) => e.n === 'warnRed')) hint('red', 'Červený záblesk nevykryješ. Uhni.', 5);
 }
