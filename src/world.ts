@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Theme } from './stages.ts';
 import { kamenice } from './kamenice.ts';
+import { hronov } from './hronov.ts';
 import { TEX, canvasTex, softDot, type Maps } from './textures.ts';
 
 export interface Lamp { x: number; y: number; z: number; color: string; power: number; range: number; flick?: number }
@@ -365,5 +366,5 @@ function roof(L: number): World {
     dispose: disposer(b.group),
   };
 }
-export const FLOOR_TEX: Record<Theme, () => Maps> = { kamenice: TEX.sett, station: TEX.slabs, docks: TEX.asphalt, market: TEX.cobble, roof: TEX.tar };
-export function buildWorld(theme: Theme, L: number): World { return { kamenice, station, docks, market, roof }[theme](L); }
+export const FLOOR_TEX: Record<Theme, () => Maps> = { kamenice: TEX.sett, hronov: TEX.pave, station: TEX.slabs, docks: TEX.asphalt, market: TEX.cobble, roof: TEX.tar };
+export function buildWorld(theme: Theme, L: number): World { return { kamenice, hronov, station, docks, market, roof }[theme](L); }

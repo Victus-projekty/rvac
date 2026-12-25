@@ -10,6 +10,7 @@ import { B, CHAR_LIGHT, buildKit, makeBody, type Body } from './body.ts';
 import { Fx, Trail } from './fx.ts';
 import { HALF, type Ev, type Fighter, type Game, type Prop } from './game.ts';
 import { LOOKS } from './looks.ts';
+import { KEGS } from './stages.ts';
 import { THINGS, type Thing } from './things.ts';
 import { setKeg, thingMesh, fragments, junkMesh, pickupMesh, propMesh, scooterMesh, weaponMesh } from './models.ts';
 import { MOVES, type Move } from './moves.ts';
@@ -107,10 +108,10 @@ export class Renderer {
   /** Připraví čtvrť: geometrie, světla, fyzika, postavy. Volá zpět s postupem 0..1. */
   async load(g: Game, progress: (k: number) => void) {
     const wait = () => new Promise<void>((r) => setTimeout(r, 0)); const T0 = performance.now(); this.times = {}; const mark = (n: string) => { this.times[n] = Math.round(performance.now() - T0); };
-    this.clear(); setKeg(g.stage.theme === 'kamenice'); progress(0.05); await wait();
+    this.clear(); setKeg(KEGS.has(g.stage.theme)); progress(0.05); await wait();
     const w = (this.world = buildWorld(g.stage.theme, g.stage.length)); mark('world'); progress(0.35); await wait();
     const fm = new THREE.MeshStandardMaterial({ ...FLOOR_TEX[g.stage.theme](), roughness: 1, metalness: 0, normalScale: new THREE.Vector2(1, 1).multiplyScalar(g.stage.theme === 'roof' ? 0.32 : 0.55) });
-    this.floorShader(fm); w.floor.material = fm; w.floor.receiveShadow = true; this.puddles = new Puddles(g.stage.length, w.wet, ['kamenice', 'harbor', 'market', 'roof'].indexOf(g.stage.theme) + 1); this.floorU.tP.value = this.puddles.tex; this.floorU.mP.value.set(...this.puddles.map); this.floorU.lim.value = this.puddles.lim; this.floorU.skyC.value.set(w.hemi.sky).multiplyScalar(0.16); for (const q of this.floorU.rip.value) q.z = -9; this.floorU.wet.value = w.wet; this.floorU.rain.value = w.rain ? 1 : 0;
+    this.floorShader(fm); w.floor.material = fm; w.floor.receiveShadow = true; this.puddles = new Puddles(g.stage.length, w.wet, ['kamenice', 'hronov', 'market', 'roof'].indexOf(g.stage.theme) + 1); this.floorU.tP.value = this.puddles.tex; this.floorU.mP.value.set(...this.puddles.map); this.floorU.lim.value = this.puddles.lim; this.floorU.skyC.value.set(w.hemi.sky).multiplyScalar(0.16); for (const q of this.floorU.rip.value) q.z = -9; this.floorU.wet.value = w.wet; this.floorU.rain.value = w.rain ? 1 : 0;
     this.scene.add(w.group, w.floor);
     this.scene.fog = new THREE.Fog(w.fog.color, w.fog.near, w.fog.far); this.scene.background = new THREE.Color(w.fog.color);
     this.scene.environment?.dispose(); this.scene.environment = this.pmrem.fromScene(w.env, 0.03).texture; this.scene.environmentIntensity = w.envPower;

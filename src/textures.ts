@@ -72,6 +72,10 @@ export const TEX = {
     const e = Math.min(fx, 1 - fx, fy, 1 - fy), k = Math.min(1, Math.max(0, (e - 0.05) / 0.13)), g = 0.34 + id * 0.13 + fbm(u, v, 16, 5) * 0.07, d = 0.13;
     p.h = k * (0.75 + id * 0.25); p.r = d + (g - d) * k; p.g = d + (g * 0.985 - d) * k; p.b = d + (g * 0.93 - d) * k; p.o = 0.92 - k * 0.16;
   })),
+  pave: () => memo('pave', () => surface(512, 3, (u, v, p) => { // velké žulové desky na vazbu
+    const y = v * 8, row = Math.floor(y), x = u * 4 + (row % 2) * 0.5 + hash(row, 3, 11) * 0.3, ix = ((Math.floor(x) % 4) + 4) % 4, e = Math.min(edge(x - Math.floor(x), 0.014), edge(y - row, 0.03)), id = hash(ix, row, 8), n = fbm(u, v, 8, 4), g = pn(u, v, 150, 6);
+    p.h = e * 1.5 + g * 0.3 + id * 0.3; set(p, 0.35, 0.375, 0.41, (0.4 + e * 0.46) * (0.8 + id * 0.3) * (0.82 + n * 0.36) + g * 0.05); p.o = 0.9 - n * 0.2 - e * 0.06;
+  })),
   render: () => memo('render', () => surface(256, 0.8, (u, v, p) => { // hladká omítka
     const f = fbm(u, v, 5, 41), q = fbm(u, v, 40, 7), g = 0.86 + f * 0.09 + q * 0.03; p.h = q * 0.5; p.r = p.g = p.b = Math.min(1, g); p.o = 0.93;
   })),

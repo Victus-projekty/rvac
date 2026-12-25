@@ -6,7 +6,7 @@ import { TEX, canvasTex } from './textures.ts';
 const Z = -3.3; // líc fasád
 
 /** Písmena bez pozadí. */
-const letters = (s: string, color: string, w = 512, h = 96, thin = false) => canvasTex(w, h, (c) => {
+export const letters = (s: string, color: string, w = 512, h = 96, thin = false) => canvasTex(w, h, (c) => {
   c.font = thin ? `200 ${h * 0.8}px 'Avenir Next','Helvetica Neue',system-ui,sans-serif` : F(h * 0.72);
   c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = color; c.fillText(s, w / 2, h / 2, w * 0.96);
 });
@@ -31,7 +31,7 @@ const fashion = (r: () => number) => canvasTex(640, 290, (c) => {
 });
 /** Výlohy v přízemí, každá podle svého zboží. */
 type Goods = 'food' | 'pots' | 'scent' | 'radio' | 'grill' | 'cafe' | 'office';
-const display = (r: () => number, k: Goods) => canvasTex(640, 460, (c) => {
+export const display = (r: () => number, k: Goods) => canvasTex(640, 460, (c) => {
   const cool = k === 'scent' || k === 'radio' || k === 'office', g = c.createLinearGradient(0, 0, 0, 460); g.addColorStop(0, cool ? '#dfe4ea' : '#f0c582'); g.addColorStop(0.6, cool ? '#8c949e' : '#a8703e'); g.addColorStop(1, cool ? '#474d56' : '#4e2c1a'); c.fillStyle = g; c.fillRect(0, 0, 640, 460);
   const disc = (x: number, y: number, a: number, b2: number, f: string) => { c.fillStyle = f; c.beginPath(); c.ellipse(x, y, a, b2, 0, 0, 7); c.fill(); }, shelf = (y: number, f = '#5a3a26') => { c.fillStyle = f; c.fillRect(0, y, 640, 9); };
   if (k === 'food') { // polepy s ovocem a uzeninou
@@ -71,13 +71,13 @@ const relief = (n: number) => canvasTex(300, 610, (c) => {
   c.strokeStyle = 'rgba(70,52,38,.4)'; c.lineWidth = 3; c.beginPath(); c.moveTo(-4, 105); c.lineTo(4, 108); c.moveTo(12, 105); c.lineTo(19, 105); c.moveTo(2, 126); c.lineTo(15, 125); c.stroke();
 });
 
-export function kamenice(L: number): World {
-  const b = new Builder(), r = rng(19), lamps: Lamp[] = [], junk: Junk[] = [];
-  b.surf('wall', TEX.render()); b.surf('stone', TEX.render()); b.surf('wood', TEX.planks()); b.surf('steel', TEX.metal(), { metalness: 0.5 }); b.surf('tile', TEX.roofTile()); b.surf('cob', TEX.sett());
-  b.surf('gran', TEX.render(), { roughness: 0.5 });
-  b.mat('flat', () => new THREE.MeshStandardMaterial({ roughness: 0.55, vertexColors: true })); b.mat('cloth', () => new THREE.MeshStandardMaterial({ roughness: 0.95, vertexColors: true, side: THREE.DoubleSide }));
-  b.mat('glass', () => new THREE.MeshStandardMaterial({ color: '#1a2636', roughness: 0.08, metalness: 0.65, vertexColors: true }));
-  b.glow('win', '#ffbe6e', 0.7); b.glow('bulb', '#ffd79a', 5);
+/** Auto; lights = rozsvícená světla. */
+export const car = (color: string, lights = true) => { const q = new Builder(); q.mat('b', () => new THREE.MeshPhysicalMaterial({ roughness: 0.35, clearcoat: 0.8, vertexColors: true })); q.mat('g', () => new THREE.MeshStandardMaterial({ color: '#141c26', roughness: 0.1, metalness: 0.6, vertexColors: true })); q.mat('k', () => new THREE.MeshStandardMaterial({ color: '#111', roughness: 0.9, vertexColors: true })); q.glow('w', '#fff0cc', 4); q.glow('r', '#ff2a18', 2.5);
+    q.box('b', 0, 0.58, 0, 3.9, 0.55, 1.6, color, 0); const cab = new THREE.CylinderGeometry(0.86, 1.32, 0.56, 4, 1).rotateY(Math.PI / 4).scale(1.05, 1, 0.8).translate(-0.2, 1.12, 0); q.add('g', cab); q.box('b', -0.2, 1.41, 0, 1.3, 0.05, 1, color, 0);
+    for (const x of [-1.2, 1.2]) for (const z of [-0.72, 0.72]) { q.cyl('k', x, 0.32, z, 0.32, 0.22, '#fff', 18, 0.32, Math.PI / 2); q.cyl('b', x, 0.32, z * 1.16, 0.17, 0.03, '#b8bcc2', 14, 0.17, Math.PI / 2); } for (const z of [-0.55, 0.55]) { if (lights) { q.box('w', 1.95, 0.64, z, 0.04, 0.14, 0.3, '#fff', 0); q.box('r', -1.95, 0.66, z, 0.04, 0.13, 0.28, '#fff', 0); } } const g = q.done(); return g; };
+
+/** Pomůcky společné pro místní čtvrti: vzor v dlažbě, okno, světlo z výlohy, stojan. */
+export function kit(b: Builder, r: () => number, lamps: Lamp[]) {
   const ground = (tex: THREE.Texture, x: number, z: number, w: number, d: number) => {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: tex, transparent: true, roughness: 0.6, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
     m.position.set(x, 0.006, z); m.receiveShadow = true; b.group.add(m);
@@ -90,6 +90,19 @@ export function kamenice(L: number): World {
     if (o.sill) b.box('stone', x, y - h / 2 - 0.08, z + 0.1, w + 0.24, 0.08, 0.24, o.sill, 0);
   };
   const shine = (x: number, color: string, power = 6, y = 1.8) => lamps.push({ x, y, z: -1.9, color, power, range: 5.5 });
+  const board = (x: number, bg: string, a: string, c2: string) => { const t = canvasTex(256, 380, (c) => { c.fillStyle = '#6a4326'; c.fillRect(0, 0, 256, 380); c.fillStyle = bg; c.fillRect(14, 14, 228, 340); c.fillStyle = '#fff'; c.textAlign = 'center'; c.font = F(50); c.fillText(a, 128, 110, 205); c.font = F(34); c.fillStyle = '#ffe08a'; c.fillText(c2, 128, 190, 205); c.strokeStyle = 'rgba(255,255,255,.5)'; c.lineWidth = 3; for (let i = 0; i < 3; i++) { c.beginPath(); c.moveTo(60, 240 + i * 32); c.lineTo(196, 240 + i * 32); c.stroke(); } }); const m = b.sign(x, 0.45, -2.5, 0.56, 0.86, t, 0); m.rotation.set(-0.2, 0.12, 0); b.box('wood', x, 0.42, -2.66, 0.5, 0.82, 0.03, '#6a4326', 0); };
+  return { ground, win, shine, board };
+}
+
+export function kamenice(L: number): World {
+  const b = new Builder(), r = rng(19), lamps: Lamp[] = [], junk: Junk[] = [];
+  b.surf('wall', TEX.render()); b.surf('stone', TEX.render()); b.surf('wood', TEX.planks()); b.surf('steel', TEX.metal(), { metalness: 0.5 }); b.surf('tile', TEX.roofTile()); b.surf('cob', TEX.sett());
+  b.surf('gran', TEX.render(), { roughness: 0.5 });
+  b.mat('flat', () => new THREE.MeshStandardMaterial({ roughness: 0.55, vertexColors: true })); b.mat('cloth', () => new THREE.MeshStandardMaterial({ roughness: 0.95, vertexColors: true, side: THREE.DoubleSide }));
+  b.mat('glass', () => new THREE.MeshStandardMaterial({ color: '#1a2636', roughness: 0.08, metalness: 0.65, vertexColors: true }));
+  b.glow('win', '#ffbe6e', 0.7); b.glow('bulb', '#ffd79a', 5);
+
+  const { ground, win, shine, board } = kit(b, r, lamps);
 
   // ── Karlovo náměstí: volný prostor vlevo, vzadu zámek nad městem
   b.box('cob', -13.1, -0.06, -14, 33.6, 0.1, 21.4, '#9aa0a8', 1.7);
@@ -237,10 +250,7 @@ export function kamenice(L: number): World {
   for (let i = 0; i < 6; i++) { const z = -2.6 - i * 0.02, x = 61.5 + i * 1.3; b.cyl('steel', x, 0.45, z, 0.06, 0.9, '#22282c', 12); b.sph('steel', x, 0.92, z, 0.07, '#22282c'); }
   // velký kornout před nárožím
   b.cyl('flat', 60.6, 0.06, -2.62, 0.2, 0.12, '#33363a', 18); b.cyl('flat', 60.6, 0.62, -2.62, 0.07, 1, '#d29a4e', 18, 0.21); for (const [y, q] of [[1.16, 0.23], [1.34, 0.18], [1.49, 0.12], [1.6, 0.06]]) b.sph('flat', 60.6, y, -2.62, q, '#3b2620', 0.75);
-  const car = (color: string) => { const q = new Builder(); q.mat('b', () => new THREE.MeshPhysicalMaterial({ roughness: 0.35, clearcoat: 0.8, vertexColors: true })); q.mat('g', () => new THREE.MeshStandardMaterial({ color: '#141c26', roughness: 0.1, metalness: 0.6, vertexColors: true })); q.mat('k', () => new THREE.MeshStandardMaterial({ color: '#111', roughness: 0.9, vertexColors: true })); q.glow('w', '#fff0cc', 4); q.glow('r', '#ff2a18', 2.5);
-    q.box('b', 0, 0.58, 0, 3.9, 0.55, 1.6, color, 0); const cab = new THREE.CylinderGeometry(0.86, 1.32, 0.56, 4, 1).rotateY(Math.PI / 4).scale(1.05, 1, 0.8).translate(-0.2, 1.12, 0); q.add('g', cab); q.box('b', -0.2, 1.41, 0, 1.3, 0.05, 1, color, 0);
-    for (const x of [-1.2, 1.2]) for (const z of [-0.72, 0.72]) { q.cyl('k', x, 0.32, z, 0.32, 0.22, '#fff', 18, 0.32, Math.PI / 2); q.cyl('b', x, 0.32, z * 1.16, 0.17, 0.03, '#b8bcc2', 14, 0.17, Math.PI / 2); } for (const z of [-0.55, 0.55]) { q.box('w', 1.95, 0.64, z, 0.04, 0.14, 0.3, '#fff', 0); q.box('r', -1.95, 0.66, z, 0.04, 0.13, 0.28, '#fff', 0); } const g = q.done(); b.group.add(g); return g; };
-  const parked = car('#b9bec4'); parked.position.set(66.5, 0, -25); parked.rotation.y = 0.25; const cars = [car('#a8282c'), car('#2c57a0')];
+  const parked = car('#b9bec4'); parked.position.set(66.5, 0, -25); parked.rotation.y = 0.25; const cars = [car('#a8282c'), car('#2c57a0')]; b.group.add(parked, ...cars);
 
   // ── mobiliář: rámy v dlažbě, lampy s muškáty, koše, stojany
   const frame = inlay(440, 180, (c) => { c.strokeStyle = '#d9d6cc'; c.lineWidth = 26; c.beginPath(); c.moveTo(70, 18); c.lineTo(422, 18); c.lineTo(370, 162); c.lineTo(18, 162); c.closePath(); c.stroke(); });
@@ -252,7 +262,6 @@ export function kamenice(L: number): World {
     for (let i = 0; i < 120; i++) { const a = r() * 6.28, q = Math.sqrt(r()) * 0.36, y = 2.72 + r() * 0.36 - q * 0.35, f = r() < 0.42; b.add('cloth', new THREE.IcosahedronGeometry(f ? 0.032 : 0.06, 0).translate(x + Math.cos(a) * q, y, -2.42 + Math.sin(a) * q), f ? '#c4281f' : ['#22401f', '#2e5528', '#1b341b'][i % 3]); }
   }
   for (const x of [3.2, 14.2, 23.9, 38, 45, 57.6]) { b.cyl('steel', x, 0.55, -2.5, 0.15, 0.5, '#22272b', 14, 0.17); b.cyl('steel', x, 0.18, -2.5, 0.03, 0.36, '#22272b'); }
-  const board = (x: number, bg: string, a: string, c2: string) => { const t = canvasTex(256, 380, (c) => { c.fillStyle = '#6a4326'; c.fillRect(0, 0, 256, 380); c.fillStyle = bg; c.fillRect(14, 14, 228, 340); c.fillStyle = '#fff'; c.textAlign = 'center'; c.font = F(50); c.fillText(a, 128, 110, 205); c.font = F(34); c.fillStyle = '#ffe08a'; c.fillText(c2, 128, 190, 205); c.strokeStyle = 'rgba(255,255,255,.5)'; c.lineWidth = 3; for (let i = 0; i < 3; i++) { c.beginPath(); c.moveTo(60, 240 + i * 32); c.lineTo(196, 240 + i * 32); c.stroke(); } }); const m = b.sign(x, 0.45, -2.5, 0.56, 0.86, t, 0); m.rotation.set(-0.2, 0.12, 0); b.box('wood', x, 0.42, -2.66, 0.5, 0.82, 0.03, '#6a4326', 0); };
   for (const x of [47.6, 53.8]) { // stromky v záhonu před pasáží
     b.box('stone', x, 0.16, -2.72, 1.1, 0.32, 0.6, '#a39c8f', 0); b.cyl('wood', x, 1.8, -2.72, 0.055, 3.2, '#4a382a', 8, 0.035);
     for (let i = 0; i < 150; i++) { const a = r() * 6.28, u = r() * 2 - 1, k = 0.55 + r() * 0.45, q = Math.sqrt(1 - u * u) * 0.72 * k, y = 3.75 + u * 0.72 * k; b.add('cloth', new THREE.IcosahedronGeometry(0.09 + r() * 0.06, 0).translate(x + Math.cos(a) * q, y, -2.75 + Math.sin(a) * q * 0.6), ['#2d5129', '#3a6432', '#24431f'][i % 3]); }
