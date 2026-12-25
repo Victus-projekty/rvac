@@ -46,9 +46,16 @@ function crateGeo(): THREE.BufferGeometry {
   for (let i = 0; i < 4; i++) b(S, 0.024, 0.138, 0, S - 0.012, -0.225 + i * 0.15);
   return mergeGeometries(g)!;
 }
-let cg: THREE.BufferGeometry | null = null;
+let cg: THREE.BufferGeometry | null = null, keg = false;
+/** V Kamenici místo barelů stojí pivní sudy, chovají se stejně. */
+export const setKeg = (on: boolean) => { keg = on; };
 export function propMesh(k: PropKind): THREE.Object3D {
   if (k === 'crate') return mesh((cg ??= crateGeo()), wood());
+  if (k === 'barrel' && keg) {
+    const pts = [[0, 0.06], [0.2, 0.06], [0.235, 0], [0.262, 0], [0.262, 0.11], [0.275, 0.15], [0.28, 0.24], [0.292, 0.255], [0.292, 0.29], [0.28, 0.305], [0.28, 0.5], [0.292, 0.515], [0.292, 0.55], [0.28, 0.565], [0.275, 0.65], [0.262, 0.69], [0.262, 0.8], [0.235, 0.8], [0.225, 0.72], [0, 0.74]].map(([x, y]) => new THREE.Vector2(x, y));
+    const g = new THREE.Group(), label = canvasTex(1024, 128, (c) => { c.fillStyle = '#a8232a'; c.fillRect(0, 0, 1024, 128); c.fillStyle = '#f4e8c8'; c.font = "900 88px 'Avenir Next Condensed','Arial Narrow',sans-serif"; c.textAlign = 'center'; c.textBaseline = 'middle'; for (let i = 0; i < 4; i++) c.fillText('PIVO', 128 + i * 256, 68); });
+    g.add(mesh(new THREE.LatheGeometry(pts, 32), mat('keg', () => new THREE.MeshStandardMaterial({ ...TEX.metal(), color: '#c9ced4', metalness: 0.75 }))), mesh(new THREE.CylinderGeometry(0.284, 0.284, 0.17, 32, 1, true), mat('keglab', () => new THREE.MeshStandardMaterial({ map: label, roughness: 0.6 })), 0, 0.4, 0), mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.05, 14), dark(), 0, 0.76, 0)); return g;
+  }
   if (k === 'barrel') {
     const pts = [[0, 0], [0.26, 0], [0.275, 0.02], [0.275, 0.24], [0.292, 0.262], [0.275, 0.285], [0.275, 0.52], [0.292, 0.542], [0.275, 0.565], [0.275, 0.8], [0.262, 0.82], [0.25, 0.8], [0, 0.8]].map(([x, y]) => new THREE.Vector2(x, y));
     const g = new THREE.Group(), body = mesh(new THREE.LatheGeometry(pts, 32), mat('barrel', () => new THREE.MeshStandardMaterial({ ...TEX.corrugated(), normalMap: TEX.metal().normalMap, color: '#d96a28', metalness: 0.35 }))), band = mesh(new THREE.CylinderGeometry(0.277, 0.277, 0.12, 32, 1, true), matte('#e9e2d2'), 0, 0.4, 0);
@@ -110,7 +117,7 @@ export function fragments(k: PropKind | 'chair' | 'box' | 'pot' | 'bottle'): Jun
   if (k === 'box') { for (let i = 0; i < 6; i++) { const w = 0.18 + R() * 0.16; out.push({ obj: mesh(new THREE.BoxGeometry(w, 0.008, w), cardboard()), shape: ['box', w / 2, 0.006, w / 2], mass: 0.1, y: 0.3 + R() * 0.4 }); } return out; }
   if (k === 'chair') { const m = paint('#b8402e', 0.5); out.push({ obj: mesh(new RoundedBoxGeometry(0.4, 0.035, 0.4, 2, 0.015), m), shape: ['box', 0.2, 0.018, 0.2], mass: 1, y: 0.6 }, { obj: mesh(new RoundedBoxGeometry(0.4, 0.22, 0.03, 2, 0.012), m), shape: ['box', 0.2, 0.11, 0.016], mass: 0.6, y: 0.8 }); for (let i = 0; i < 4; i++) out.push({ obj: mesh(new THREE.CylinderGeometry(0.013, 0.013, 0.45, 8), steel()), shape: ['cyl', 0.225, 0.014], mass: 0.3, y: 0.4 + R() * 0.4 }); return out; }
   if (k === 'crate') for (let i = 0; i < 15; i++) { const l = 0.2 + R() * 0.36, w = 0.05 + R() * 0.08, g = new THREE.BoxGeometry(l, 0.022, w), u = g.attributes.uv as THREE.BufferAttribute; for (let q = 0; q < u.count; q++) u.setXY(q, u.getX(q) * l + i, u.getY(q) * 0.15 + (i % 6) / 6); out.push({ obj: mesh(g, wood()), shape: ['box', l / 2, 0.012, w / 2], mass: 0.4, y: 0.05 + R() * 0.5 }); }
-  else if (k === 'barrel') { for (let i = 0; i < 9; i++) { const g = new THREE.CylinderGeometry(0.275, 0.275, 0.24 + R() * 0.3, 8, 1, true, 0, 0.7).translate(-0.09, 0, -0.25); out.push({ obj: mesh(g, mat('bfr', () => new THREE.MeshStandardMaterial({ ...TEX.metal(), color: '#d96a28', metalness: 0.4, side: THREE.DoubleSide }))), shape: ['box', 0.1, 0.16, 0.02], mass: 0.7, y: 0.1 + R() * 0.6 }); } out.push({ obj: mesh(new THREE.CylinderGeometry(0.27, 0.27, 0.02, 24), steel()), shape: ['cyl', 0.012, 0.27], mass: 1, y: 0.8 }); } else {
+  else if (k === 'barrel') { for (let i = 0; i < 9; i++) { const g = new THREE.CylinderGeometry(0.275, 0.275, 0.24 + R() * 0.3, 8, 1, true, 0, 0.7).translate(-0.09, 0, -0.25); out.push({ obj: mesh(g, mat(keg ? 'kfr' : 'bfr', () => new THREE.MeshStandardMaterial({ ...TEX.metal(), color: keg ? '#c9ced4' : '#d96a28', metalness: 0.4, side: THREE.DoubleSide }))), shape: ['box', 0.1, 0.16, 0.02], mass: 0.7, y: 0.1 + R() * 0.6 }); } out.push({ obj: mesh(new THREE.CylinderGeometry(0.27, 0.27, 0.02, 24), steel()), shape: ['cyl', 0.012, 0.27], mass: 1, y: 0.8 }); } else {
     out.push({ obj: mesh(new THREE.CylinderGeometry(0.19, 0.29, 0.09, 24), mat('binlid', () => new THREE.MeshStandardMaterial({ ...TEX.metal(), color: '#4b6e5b', metalness: 0.5 }))), shape: ['cyl', 0.045, 0.27], mass: 1, y: 0.8 }, { obj: mesh(new THREE.CylinderGeometry(0.27, 0.22, 0.7, 24, 1, true), mat('binb', () => new THREE.MeshStandardMaterial({ ...TEX.metal(), color: '#5f8a72', metalness: 0.45, side: THREE.DoubleSide }))), shape: ['cyl', 0.35, 0.25], mass: 3, y: 0.38 });
     for (let i = 0; i < 9; i++) { const j = junkMesh((['can', 'bottle', 'fruit'] as const)[i % 3]); j.y = 0.3 + R() * 0.5; out.push(j); }
   }

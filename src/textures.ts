@@ -67,6 +67,14 @@ export const TEX = {
     const k = (0.22 + e * 0.62) * (0.75 + id * 0.42) + (pn(u, v, 140, 5) - 0.5) * 0.12;
     set(p, 0.42, 0.405, 0.4, k); p.o = 0.95 - e * 0.35;
   })),
+  sett: () => memo('sett', () => surface(512, 4, (u, v, p) => { // drobné šedé kostky
+    const n = 14, y = v * n, row = Math.floor(y), x = u * n + (row % 2) * 0.5 + pn(u, v, 4, 31) * 0.35, ix = ((Math.floor(x) % n) + n) % n, fx = x - Math.floor(x), fy = y - row, id = Math.abs(Math.sin(ix * 12.9 + row * 78.2) * 43758.5) % 1;
+    const e = Math.min(fx, 1 - fx, fy, 1 - fy), k = Math.min(1, Math.max(0, (e - 0.05) / 0.13)), g = 0.34 + id * 0.13 + fbm(u, v, 16, 5) * 0.07, d = 0.13;
+    p.h = k * (0.75 + id * 0.25); p.r = d + (g - d) * k; p.g = d + (g * 0.985 - d) * k; p.b = d + (g * 0.93 - d) * k; p.o = 0.92 - k * 0.16;
+  })),
+  render: () => memo('render', () => surface(256, 0.8, (u, v, p) => { // hladká omítka
+    const f = fbm(u, v, 5, 41), q = fbm(u, v, 40, 7), g = 0.86 + f * 0.09 + q * 0.03; p.h = q * 0.5; p.r = p.g = p.b = Math.min(1, g); p.o = 0.93;
+  })),
   tar: () => memo('tar', () => surface(512, 3, (u, v, p) => { // střešní lepenka s kamínky
     const g = pn(u, v, 200, 1), n = fbm(u, v, 5, 2), s = edge((u * 2) % 1, 0.012), t = pn(u, v, 70, 6);
     p.h = g * 0.8 + n * 0.6 + (1 - s) * 1.2;

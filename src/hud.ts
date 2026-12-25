@@ -38,7 +38,7 @@ export function hudUpdate(g: Game, r: Renderer, dt: number) {
   sx(el.hp, hp); sx(el.hpg, hp); tog(el.me, 'low', hp < 0.28 && hp > 0);
   sx(el.rage, g.rage / 100); tog(el.rbox, 'rdy', g.rage >= 50); tog(el.fury, 'rdy', g.rage >= 50);
   const L = Math.max(0, g.lives); if (el.lives.childElementCount !== Math.min(9, L)) el.lives.replaceChildren(...Array.from({ length: Math.min(9, L) }, () => document.createElement('i')));
-  const held = (h.carry?.kind ?? h.weapon) as Thing | null; txt(el.wpn, held && THINGS[held] ? `${THINGS[held].name} ${'▮'.repeat(Math.max(0, h.carry?.hp ?? h.weaponHp))}` : '');
+  const held = (h.carry?.kind ?? h.weapon) as Thing | null; txt(el.wpn, held && THINGS[held] ? `${held === 'barrel' && g.stage.theme === 'kamenice' ? 'PIVNÍ SUD' : THINGS[held].name} ${'▮'.repeat(Math.max(0, h.carry?.hp ?? h.weaponHp))}` : '');
   txt(el.pts, g.score.toLocaleString('cs-CZ')); txt(el.stg, g.stage.name);
   foeT -= dt; const sf = foeT > 0 && foe && !foe.def?.boss; tog(el.foe, 'on', !!sf);
   if (sf && foe) { txt(el.foeNm, foe.name); sx(el.foeB, foe.hp / foe.maxHp); sx(el.foeG, foe.hp / foe.maxHp); }

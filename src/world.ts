@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Theme } from './stages.ts';
+import { kamenice } from './kamenice.ts';
 import { TEX, canvasTex, softDot, type Maps } from './textures.ts';
 
 export interface Lamp { x: number; y: number; z: number; color: string; power: number; range: number; flick?: number }
@@ -16,10 +17,10 @@ export interface World {
   dispose(): void;
 }
 type RND = () => number;
-const rng = (s: number): RND => () => { s = (s + 0x6d2b79f5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+export const rng = (s: number): RND => () => { s = (s + 0x6d2b79f5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 
 /** Sbírá tvary podle materiálu a slije je do několika velkých sítí. */
-class Builder {
+export class Builder {
   mats = new Map<string, { m: THREE.Material; g: THREE.BufferGeometry[]; cast: boolean }>();
   group = new THREE.Group();
   mat(id: string, m: () => THREE.Material, cast = true) { if (!this.mats.has(id)) this.mats.set(id, { m: m(), g: [], cast }); return id; }
@@ -64,12 +65,12 @@ class Builder {
   }
 }
 const font = "900 %px 'Avenir Next Condensed','Arial Narrow',system-ui,sans-serif";
-const F = (n: number) => font.replace('%', String(n));
+export const F = (n: number) => font.replace('%', String(n));
 export const neon = (s: string, color: string, w = 512, h = 128) => canvasTex(w, h, (c) => {
   c.font = F(h * 0.66); c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round';
   c.shadowColor = color; c.shadowBlur = h * 0.16; c.strokeStyle = color; c.lineWidth = h * 0.05; c.strokeText(s, w / 2, h / 2, w * 0.92); c.shadowBlur = 0; c.strokeStyle = '#fff'; c.globalAlpha = 0.75; c.lineWidth = h * 0.014; c.strokeText(s, w / 2, h / 2, w * 0.92);
 });
-const plate = (s: string, bg: string, fg: string, w = 512, h = 128, sub = '') => canvasTex(w, h, (c) => { c.fillStyle = bg; c.fillRect(0, 0, w, h); c.strokeStyle = fg; c.lineWidth = 4; c.strokeRect(8, 8, w - 16, h - 16); c.fillStyle = fg; c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = F(h * (sub ? 0.46 : 0.6)); c.fillText(s, w / 2, h * (sub ? 0.4 : 0.52), w * 0.9); if (sub) { c.font = F(h * 0.2); c.fillText(sub, w / 2, h * 0.78, w * 0.9); } });
+export const plate = (s: string, bg: string, fg: string, w = 512, h = 128, sub = '') => canvasTex(w, h, (c) => { c.fillStyle = bg; c.fillRect(0, 0, w, h); c.strokeStyle = fg; c.lineWidth = 4; c.strokeRect(8, 8, w - 16, h - 16); c.fillStyle = fg; c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = F(h * (sub ? 0.46 : 0.6)); c.fillText(s, w / 2, h * (sub ? 0.4 : 0.52), w * 0.9); if (sub) { c.font = F(h * 0.2); c.fillText(sub, w / 2, h * 0.78, w * 0.9); } });
 const poster = (r: RND, big: string, small: string, hue: number) => canvasTex(256, 360, (c) => {
   const g = c.createLinearGradient(0, 0, 0, 360); g.addColorStop(0, `hsl(${hue},55%,42%)`); g.addColorStop(1, `hsl(${hue + 40},60%,16%)`); c.fillStyle = g; c.fillRect(0, 0, 256, 360);
   c.fillStyle = `hsla(${hue + 170},70%,62%,.9)`; c.beginPath(); c.arc(80 + r() * 96, 130 + r() * 40, 62, 0, 7); c.fill();
@@ -78,7 +79,7 @@ const poster = (r: RND, big: string, small: string, hue: number) => canvasTex(25
   c.strokeStyle = 'rgba(255,255,255,.12)'; for (let i = 0; i < 6; i++) { c.beginPath(); c.moveTo(r() * 256, 0); c.lineTo(r() * 256, 360); c.stroke(); }
 });
 /** Pás oken pro vzdálené domy. */
-const windows = (r: RND, lit: number, wall: string, cols = 12, rows = 16, warm = true) => canvasTex(512, 512, (c) => {
+export const windows = (r: RND, lit: number, wall: string, cols = 12, rows = 16, warm = true) => canvasTex(512, 512, (c) => {
   c.fillStyle = wall; c.fillRect(0, 0, 512, 512);
   const w = 512 / cols, h = 512 / rows;
   for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
@@ -88,7 +89,7 @@ const windows = (r: RND, lit: number, wall: string, cols = 12, rows = 16, warm =
     if (on && r() < 0.4) { c.fillStyle = 'rgba(0,0,0,.35)'; c.fillRect(x * w + w * 0.24, y * h + h * 0.2, w * 0.52, h * (0.15 + r() * 0.25)); }
   }
 });
-function skyDome(stops: [number, string][], sun?: { x: number; y: number; color: string; size: number }, stars = 0): THREE.Mesh {
+export function skyDome(stops: [number, string][], sun?: { x: number; y: number; color: string; size: number }, stars = 0): THREE.Mesh {
   const r = rng(5);
   const t = canvasTex(1024, 512, (c) => {
     const g = c.createLinearGradient(0, 0, 0, 512); stops.forEach(([p, k]) => g.addColorStop(p, k)); c.fillStyle = g; c.fillRect(0, 0, 1024, 512);
@@ -102,7 +103,7 @@ function skyDome(stops: [number, string][], sun?: { x: number; y: number; color:
   return m;
 }
 /** Výloha: teplé světlo uvnitř, police se zbožím, lampa, rám a odlesk skla. */
-function shopTex(r: RND): THREE.CanvasTexture {
+export function shopTex(r: RND): THREE.CanvasTexture {
   return canvasTex(640, 460, (c) => {
     const g = c.createLinearGradient(0, 0, 0, 460); g.addColorStop(0, '#ffcf86'); g.addColorStop(0.45, '#c97f3c'); g.addColorStop(1, '#4a2614'); c.fillStyle = g; c.fillRect(0, 0, 640, 460);
     const cols = ['#7a2f22', '#3d5c3a', '#28465e', '#8a6a2a', '#5e2c4a', '#b8593a', '#d8c090'];
@@ -116,7 +117,7 @@ function shopTex(r: RND): THREE.CanvasTexture {
     c.fillStyle = '#1c0f0a'; for (const x of [0, 315, 630]) c.fillRect(x, 0, 10, 460); c.fillRect(0, 0, 640, 9); c.fillRect(0, 450, 640, 10); c.fillRect(0, 108, 640, 7);
   });
 }
-function envScene(sky: string, mid: string, ground: string, boxes: [string, number, V3, V3][]): THREE.Scene {
+export function envScene(sky: string, mid: string, ground: string, boxes: [string, number, V3, V3][]): THREE.Scene {
   const s = new THREE.Scene();
   const g = new THREE.SphereGeometry(20, 24, 16), p = g.attributes.position, c = new Float32Array(p.count * 3), a = new THREE.Color(sky), b = new THREE.Color(mid), d = new THREE.Color(ground), o = new THREE.Color();
   for (let i = 0; i < p.count; i++) { const y = p.getY(i) / 20; if (y > 0) o.lerpColors(b, a, Math.min(1, y * 1.6)); else o.lerpColors(b, d, Math.min(1, -y * 4)); c[i * 3] = o.r; c[i * 3 + 1] = o.g; c[i * 3 + 2] = o.b; }
@@ -127,16 +128,16 @@ function envScene(sky: string, mid: string, ground: string, boxes: [string, numb
 }
 type V3 = [number, number, number];
 /** Měkký kužel světla pod lampou. */
-function cone(b: Builder, x: number, y: number, z: number, r: number, color: string, a: number) {
+export function cone(b: Builder, x: number, y: number, z: number, r: number, color: string, a: number) {
   const g = new THREE.CylinderGeometry(0.1, r, y, 24, 1, true);
   const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: { c: { value: new THREE.Color(color) }, a: { value: a } },
     vertexShader: 'varying vec2 u; varying vec3 n; varying vec3 v; void main(){ u=uv; n=normalize(normalMatrix*normal); vec4 p=modelViewMatrix*vec4(position,1.); v=normalize(-p.xyz); gl_Position=projectionMatrix*p; }',
     fragmentShader: 'varying vec2 u; varying vec3 n; varying vec3 v; uniform vec3 c; uniform float a; void main(){ float f=pow(min(1.,abs(dot(n,v))+1e-4),1.6); gl_FragColor=vec4(c, a*f*pow(clamp(u.y,1e-4,1.),1.7)); }' });
   const q = new THREE.Mesh(g, m); q.position.set(x, y / 2, z); b.group.add(q);
 }
-function halo(b: Builder, x: number, y: number, z: number, s: number, color: string, k = 1) { const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: softDot(), color: new THREE.Color(color).multiplyScalar(k), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.5 })); m.position.set(x, y, z); m.scale.setScalar(s); b.group.add(m); return m; }
+export function halo(b: Builder, x: number, y: number, z: number, s: number, color: string, k = 1) { const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: softDot(), color: new THREE.Color(color).multiplyScalar(k), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0.5 })); m.position.set(x, y, z); m.scale.setScalar(s); b.group.add(m); return m; }
 
-function skyline(b: Builder, r: RND, L: number, z: number, hMin: number, hMax: number, tex: THREE.Texture[], tint: string, k: number, step = 7) {
+export function skyline(b: Builder, r: RND, L: number, z: number, hMin: number, hMax: number, tex: THREE.Texture[], tint: string, k: number, step = 7) {
   tex.forEach((t, i) => { t.wrapS = t.wrapT = THREE.RepeatWrapping; b.mat('sky' + z + i, () => new THREE.MeshBasicMaterial({ map: t, vertexColors: true, color: new THREE.Color(tint).multiplyScalar(k) }), false); });
   for (let x = -40; x < L + 40; x += step * (0.6 + r() * 0.7)) {
     const w = step * (0.6 + r() * 0.7), h = hMin + r() ** 1.6 * (hMax - hMin), g = new THREE.BoxGeometry(w, h, 5), u = g.attributes.uv as THREE.BufferAttribute;
@@ -211,8 +212,8 @@ function station(L: number): World {
     dispose: disposer(b.group),
   };
 }
-const floorUV = (m: THREE.Mesh, k: number) => { const p = m.geometry.attributes.position, u = m.geometry.attributes.uv as THREE.BufferAttribute; for (let i = 0; i < p.count; i++) u.setXY(i, p.getX(i) / k, -p.getZ(i) / k); };
-const disposer = (g: THREE.Group) => () => g.traverse((o) => { const m = o as THREE.Mesh; if (m.geometry) m.geometry.dispose(); const a = m.material as THREE.Material | undefined; if (a && !Array.isArray(a)) a.dispose(); });
+export const floorUV = (m: THREE.Mesh, k: number) => { const p = m.geometry.attributes.position, u = m.geometry.attributes.uv as THREE.BufferAttribute; for (let i = 0; i < p.count; i++) u.setXY(i, p.getX(i) / k, -p.getZ(i) / k); };
+export const disposer = (g: THREE.Group) => () => g.traverse((o) => { const m = o as THREE.Mesh; if (m.geometry) m.geometry.dispose(); const a = m.material as THREE.Material | undefined; if (a && !Array.isArray(a)) a.dispose(); });
 
 // ── PŘÍSTAV ──────────────────────────────────────────────────────
 function docks(L: number): World {
@@ -364,5 +365,5 @@ function roof(L: number): World {
     dispose: disposer(b.group),
   };
 }
-export const FLOOR_TEX: Record<Theme, () => Maps> = { station: TEX.slabs, docks: TEX.asphalt, market: TEX.cobble, roof: TEX.tar };
-export function buildWorld(theme: Theme, L: number): World { return { station, docks, market, roof }[theme](L); }
+export const FLOOR_TEX: Record<Theme, () => Maps> = { kamenice: TEX.sett, station: TEX.slabs, docks: TEX.asphalt, market: TEX.cobble, roof: TEX.tar };
+export function buildWorld(theme: Theme, L: number): World { return { kamenice, station, docks, market, roof }[theme](L); }

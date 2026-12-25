@@ -26,7 +26,7 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
   brute: { name: 'Valibuk', hp: 88, walk: 1.25, combos: [['eHay'], ['eHead', 'eHay'], ['eSlam'], ['eJab', 'eHay']], cool: [70, 130], guard: 0.08, poise: 48, heavy: true, scale: 1.12, mass: 1.7, score: 300, drop: 'food' },
   biker: { name: 'Skútrista', hp: 34, walk: 1.8, combos: [['eCross', 'eKick'], ['eKick'], ['eHead']], cool: [50, 100], guard: 0.15, poise: 28, ride: true, scale: 1, mass: 1, score: 200 },
   fast: { name: 'Mrštík', hp: 30, walk: 2.5, combos: [['eFlurry'], ['eSlide'], ['eFly'], ['eJab', 'eKick']], cool: [40, 90], guard: 0, evade: 0.3, poise: 22, scale: 0.96, mass: 0.85, score: 180 },
-  boss1: { name: 'Fousáč', title: 'pán nástupiště', hp: 230, walk: 1.5, combos: [['bCharge'], ['eJab', 'eCross', 'eHay'], ['eHay'], ['eHead', 'eHay']], phase2: [['bCharge'], ['eSlam', 'eHay'], ['eJab', 'eCross', 'eHay'], ['bCharge', 'eHay']], cool: [40, 85], guard: 0.15, poise: 70, heavy: true, boss: true, scale: 1.12, mass: 2, score: 2000 },
+  boss1: { name: 'Fousáč', title: 'pán Kamenice', hp: 230, walk: 1.5, combos: [['bCharge'], ['eJab', 'eCross', 'eHay'], ['eHay'], ['eHead', 'eHay']], phase2: [['bCharge'], ['eSlam', 'eHay'], ['eJab', 'eCross', 'eHay'], ['bCharge', 'eHay']], cool: [40, 85], guard: 0.15, poise: 70, heavy: true, boss: true, scale: 1.12, mass: 2, score: 2000 },
   boss2: { name: 'Kapitán Kotva', title: 'vládce doků', hp: 270, walk: 1.6, combos: [['bAnchor'], ['bDrop'], ['eKick', 'bAnchor']], phase2: [['bAnchor', 'bDrop'], ['bDrop', 'bDrop'], ['eKick', 'bAnchor']], cool: [45, 85], guard: 0.12, poise: 80, heavy: true, boss: true, weapon: 'anchor', scale: 1.1, mass: 1.8, score: 3000 },
   boss3: { name: 'Řezník Bohouš', title: 'pravidla tržnice píše sekáčkem', hp: 330, walk: 1.35, combos: [['bCleave'], ['bThrow'], ['bBelly'], ['eHay']], phase2: [['bCleave', 'bBelly'], ['bThrow', 'bThrow'], ['eSlam', 'bCleave'], ['bBelly', 'eSlam']], cool: [40, 80], guard: 0.05, poise: 95, heavy: true, boss: true, weapon: 'cleaver', scale: 1.18, mass: 2.4, score: 4000 },
   boss4: { name: 'Baron', title: 'komu patří město', hp: 390, walk: 2.1, combos: [['bCane'], ['bThrust'], ['bDash'], ['bCane', 'bThrust']], phase2: [['bDash', 'bDash'], ['bCane', 'bThrust', 'bDash'], ['bDash', 'bThrust'], ['bCane', 'bCane']], cool: [28, 62], guard: 0.3, evade: 0.15, poise: 75, heavy: true, boss: true, weapon: 'cane', scale: 1.1, mass: 1.4, score: 10000 },
@@ -38,7 +38,7 @@ export type PropKind = 'bin' | 'crate' | 'barrel';
 export type PickupKind = 'food' | 'pipe' | 'coin';
 export interface PropDef { x: number; z: number; kind: PropKind; drop: PickupKind | null }
 export interface LooseDef { kind: Loose; x: number; y: number; z: number; r?: number }
-export type Theme = 'station' | 'docks' | 'market' | 'roof';
+export type Theme = 'kamenice' | 'station' | 'docks' | 'market' | 'roof';
 export interface Stage { name: string; sub: string; theme: Theme; length: number; waves: Wave[]; props: PropDef[]; loose: LooseDef[] }
 
 // "2thug R, pipe L@60" = dva Mikiny zprava, pak Trubkař zleva o 60 snímků později
@@ -66,10 +66,10 @@ const I = (s: string): LooseDef[] => s.split(',').map((e) => { const [kind, x, z
 const boxes = (xs: number[]) => xs.flatMap((x) => I(`box ${x} -1.95 .2, box ${x + 0.45} -1.85 .2, box ${x + 0.2} -1.9 .62`));
 
 export const STAGES: Stage[] = [
-  { name: 'Nádraží', sub: 'Půlnoc na posledním nástupišti', theme: 'station', length: 50,
-    waves: [wave(8, '2thug R'), wave(18, 'thug L, 2thug R@40'), wave(28.5, 'pipe R, thug L, thug R@120'), wave(42, 'boss1 R, thug L@420, thug R@420')],
-    props: P('bin 12.5 -1.5 coin, crate 15 -1.3, crate 15.7 -1.6 food, bin 22.5 1.3 coin, barrel 24.5 -0.9, bin 34 -1.5 food, crate 35.2 1.4 food, barrel 38.5 1.2, barrel 45.5 -1.3'),
-    loose: [...boxes([11, 31.4]), ...I('box 11.2 -1.88 1, cone 20 1.6, cone 20.8 1.55, cone 41 1.5, bottle 7.2 -.9, bottle 9.6 1.1, bag 6.2 -1.6, bottle 17.4 .9, chair 19.2 -1.6, bottle 27 -1.2, bag 30.2 1.3, chair 29.6 -1.6 .45 2, bottle 39.6 -.8, bottle 43.8 1.2, chair 44.2 -1.6')] },
+  { name: 'Kamenice', sub: 'Náchod, večer po zavíračce', theme: 'kamenice', length: 64,
+    waves: [wave(8, '2thug R'), wave(20, 'thug L, 2thug R@40'), wave(34, 'pipe R, thug L, thug R@120'), wave(52, 'boss1 R, thug L@420, thug R@420')],
+    props: P('bin 12.5 -1.5 coin, crate 15 -1.3, crate 15.7 -1.6 food, bin 25.4 1.3 coin, barrel 28.8 -1.2, bin 40.5 -1.5 food, crate 41.8 1.4 food, barrel 46.2 -1.2, barrel 56.3 -1.3'),
+    loose: [...boxes([11, 34.6]), ...I('box 11.2 -1.88 1, pot 21.5 1.5, pot 22.3 1.55, pot 50 1.5, bottle 7.2 -.9, bottle 9.6 1.1, bag 6.2 -1.6, bottle 17.4 .9, chair 26.2 -1.6, bottle 31 -1.2, bag 37.4 1.3, chair 29.9 -1.6 .45 2, bottle 45 -.8, bottle 52 1.2, chair 47 -1.6')] },
   { name: 'Přístav', sub: 'Mezi kontejnery u řeky', theme: 'docks', length: 62,
     waves: [wave(8.5, 'biker R, thug L@80'), wave(19, '2fast R, thug L@60'), wave(30, 'biker L, biker R@90, pipe R@60'), wave(41, '2thug L, brute R@80'), wave(54, 'boss2 R, fast L@480, thug R@200')],
     props: P('barrel 13 1.2 food, barrel 14 -1.4, crate 15 -1.5, crate 24 -1.4 pipe, crate 24.8 -1.2, barrel 26 0.9 coin, barrel 35 1.3 coin, crate 36 -1.5 food, barrel 37 -0.8, crate 46 -1.3 food, crate 46.8 -1.5 pipe, barrel 47.5 1.1, barrel 57.5 -1.3, crate 51 -1.6 food'),
