@@ -188,7 +188,7 @@ function frame(now: number) {
   if (screen === 'title') { demoT += real; R.sync(g, real); g.hero.x = 2.6; g.cam = 4.4; R.frame(g, real); return; }
   if (paused || frozenDbg) { R.frame(g, 0); return; }
   const slow = g.slow > 0; slowK += ((slow ? 1 : 0) - slowK) * Math.min(1, real * 14); setSlow(slow);
-  const scale = 1 - slowK * 0.68; acc += real * scale;
+  const scale = g.stop > 0 ? 1 : 1 - slowK * 0.68; acc += real * scale;
   const STEP = 1 / 60; let n = 0;
   while (acc >= STEP && n < 6 && !loading) { acc -= STEP; tick(g); n++; if (g.stageIdx !== shown) { save(); void enter(g); return; } }
   if (n >= 6) acc = 0;

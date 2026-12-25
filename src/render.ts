@@ -52,6 +52,8 @@ export class Renderer {
     const n = Math.round(4 + k * 12), c = this.world!.water;
     for (let i = 0; i < n; i++) { const a = Math.random() * 6.283, v = (0.35 + Math.random() * 0.9) * (0.7 + k); this.fx.add({ x: x + Math.cos(a) * 0.07, y: 0.03, z: z + Math.sin(a) * 0.06, vx: Math.cos(a) * v, vy: (0.7 + Math.random() * 1.5) * (0.55 + k * 0.7), vz: Math.sin(a) * v * 0.7, life: 0.3 + Math.random() * 0.3, s0: 0.014 + Math.random() * 0.018, s1: 0.008, grav: 9.8, a: 0.7, add: 0.5, stretch: 0.02, floor: true }, c, 0.8); }
   }
+  camV = 0; ringM = new THREE.MeshBasicMaterial({ color: '#ffe2b0', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }); landing = new THREE.Mesh(new THREE.RingGeometry(0.8, 1, 40).rotateX(-Math.PI / 2), this.ringM);
+  aimM = new THREE.MeshBasicMaterial({ color: '#ffb84a', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }); aimO = new THREE.Mesh(new THREE.RingGeometry(0.84, 1, 40).rotateX(-Math.PI / 2), this.aimM);
   shake = 0; zoom = 0; punch = 0; cx = 5; cy = 1; focus = 0; focusX = 0; time = 0; w = 1; h = 1; pmrem: THREE.PMREMGenerator; kitQ = 0.6;
   avg = 16; slowFrames = 0; auto = true; blobM = new THREE.MeshBasicMaterial({ map: softDot(), color: '#000', transparent: true, depthWrite: false, opacity: 0.5, polygonOffset: true, polygonOffsetFactor: -1 });
   onStep: ((x: number, run: boolean) => void) | null = null;
@@ -223,7 +225,11 @@ export class Renderer {
     // varovný záblesk u nebezpečných úderů
     if (v.warn > 0) { v.warn -= dt; if (v.weapon) v.weapon.obj.localToWorld(v1.set(0, 0, v.weapon.tip * 0.8)); else v.body.bones[B.handR].getWorldPosition(v1); const k = clamp(v.warn / 0.5, 0, 1); this.fx.add({ x: v1.x, y: v1.y, z: v1.z + 0.1, life: 0.04, s0: 0.25 + Math.sin((1 - k) * Math.PI) * 0.75, s1: 0.4, shape: 2, vx: this.time * 3 }, v.red ? '#ff2a18' : '#ffe08a', 2.2); }
     // kontaktní stíny
-    [B.footL, B.footR, B.hips].forEach((b, i) => { const m = v.blob[i]; v.body.bones[b].getWorldPosition(v1); const y = Math.max(0, v1.y - (i === 2 ? 0.1 : 0.08)), k = i === 2 ? clamp(1.15 - y * 0.8, 0.25, 1) : clamp(1 - y * 2.6, 0, 1); m.position.set(v1.x + (i < 2 ? Math.sin(f.yaw) * 0.05 : 0), 0.008 + i * 0.001, v1.z + 0.02); m.scale.set((i === 2 ? 1.25 : 0.42) * k + 0.001, 1, (i === 2 ? 0.7 : 0.3) * k + 0.001); m.visible = k > 0.03 && v.body.fade.value < 0.5; });
+    [B.footL, B.footR, B.hips].forEach((b, i) => { const m = v.blob[i]; v.body.bones[b].getWorldPosition(v1); const y = Math.max(0, v1.y - (i === 2 ? 0.1 : 0.08)), k = i === 2 ? (f.y > 0.02 ? clamp(0.86 - f.y * 0.24, 0.5, 0.86) : clamp(1.15 - y * 0.8, 0.25, 1)) : clamp(1 - y * 2.6, 0, 1); m.position.set(v1.x + (i < 2 ? Math.sin(f.yaw) * 0.05 : 0), 0.008 + i * 0.001, v1.z + 0.02); m.scale.set((i === 2 ? 1.25 : 0.42) * k + 0.001, 1, (i === 2 ? 0.7 : 0.3) * k + 0.001); m.visible = k > 0.03 && v.body.fade.value < 0.5; });
+    if (f.hero) { // kroužek pod skákajícím: kam dopadne a jak je vysoko
+      const m = this.landing; if (!m.parent) this.scene.add(m); const on = (f.state === 'air' || (f.state === 'attack' && f.y > 0.02)) ? clamp(f.y * 4, 0, 1) : 0;
+      this.ringM.opacity += (on * 0.3 - this.ringM.opacity) * Math.min(1, dt * 22); m.visible = this.ringM.opacity > 0.01; m.position.set(f.x, 0.02, f.z); m.scale.setScalar(0.24 + f.y * 0.26);
+    }
     void g;
   }
 
@@ -292,7 +298,9 @@ export class Renderer {
       b[B.armL].getWorldPosition(v1); b[B.armR].getWorldPosition(v2); v1.add(v2).multiplyScalar(0.5); v1.subVectors(v3, v1);
       const yaw = hv.body.root.rotation.y, fw = v1.x * Math.sin(yaw) + v1.z * Math.cos(yaw), tilt = d.over ? clamp(Math.atan2(fw, v1.y), -1, 2.2) : clamp(Math.atan2(fw, v1.y) - 2.25, -2.2, 0.4);
       const up = d.over ? d.h * (c.kind === 'tyre' ? 1 : 0.92) : 0, ahead = d.over ? 0 : 0.04;
-      v2.set(0, up, ahead).applyAxisAngle(X, tilt).applyAxisAngle(Y, yaw).add(v3); q0.setFromEuler(e0.set(tilt, yaw, 0, 'YXZ'));
+      const low = h.state === 'put' ? clamp(h.t / 12, 0, 1) ** 1.5 : 0, lean = tilt * (1 - low); // při odkládání se narovná a dosedne na zem
+      v2.set(0, up, ahead).applyAxisAngle(X, lean).applyAxisAngle(Y, yaw).add(v3); q0.setFromEuler(e0.set(lean, yaw, 0, 'YXZ'));
+      if (low) v2.lerp(v1.set(h.x + Math.sin(yaw) * 0.52, d.h + 0.03, h.z + Math.cos(yaw) * 0.52), low);
       const k = t.from ? clamp((h.t / Math.max(1, h.dur) - 0.3) / 0.25, 0, 1) : 1;
       if (h.state === 'pickup' && t.from && k < 1) { t.o.position.lerpVectors(t.from, v2, k * k); t.o.quaternion.slerp(q0, k * 0.5); } else { t.from = null; t.o.position.copy(v2); t.o.quaternion.copy(q0); }
       t.k = 1;
@@ -302,7 +310,7 @@ export class Renderer {
       const yaw = Math.atan2(m.vx, m.vz), first = t.k < 2; t.k = 2;
       if (first && m.harm) { t.o.userData.yaw = yaw; }
       t.o.position.lerp(v1.set(s.x, s.y, s.z), first ? 0.5 : 1);
-      if (m.kind === 'barrel' && m.harm) { q0.setFromEuler(e0.set(Math.PI / 2, 0, -m.t * 0.16 * Math.sign(m.vx || 1), 'ZXY')); t.o.quaternion.slerp(q0, Math.min(1, m.t * 0.1)); } else if (dt > 0 && m.harm) t.o.quaternion.premultiply(q0.setFromAxisAngle(v2.set(Math.cos(t.o.userData.yaw ?? yaw), 0, -Math.sin(t.o.userData.yaw ?? yaw)), dt * (THINGS[m.kind].heavy ? 6 : 13)));
+      if ((m.kind === 'barrel' || m.kind === 'bin') && m.harm) { q0.setFromEuler(e0.set(Math.PI / 2, 0, -m.t * 0.16 * Math.sign(m.vx || 1), 'ZXY')); t.o.quaternion.slerp(q0, Math.min(1, m.t * 0.1)); } else if (dt > 0 && m.harm) t.o.quaternion.premultiply(q0.setFromAxisAngle(v2.set(Math.cos(t.o.userData.yaw ?? yaw), 0, -Math.sin(t.o.userData.yaw ?? yaw)), dt * (THINGS[m.kind].heavy ? 6 : 13)));
     }
     for (const [id, t] of this.things) if (!used.has(id)) { free(t); this.scene.remove(t.o); this.things.delete(id); }
     // světlo pod věcí, na kterou hráč dosáhne
@@ -310,6 +318,10 @@ export class Renderer {
     if (n) { this.mark.position.set(n.x, 0.02, n.z + 0.03); this.mark.scale.setScalar(1.25); }
     mm.opacity += ((n ? 0.5 + Math.sin(this.time * 6) * 0.14 : 0) - mm.opacity) * Math.min(1, dt * 12); this.mark.visible = mm.opacity > 0.01;
     if (!this.mark.parent) this.scene.add(this.mark);
+    // kam poletí věc v ruce
+    const a = g.aim, am = this.aimM, o = this.aimO; if (!o.parent) this.scene.add(o);
+    if (a) { const e = a.id ? g.fighters.find((q) => q.id === a.id) : null, p = e ? this.lerp(e, alpha) : a; v1.set(p.x, 0.022, p.z); if (am.opacity < 0.02) o.position.copy(v1); else o.position.lerp(v1, Math.min(1, dt * 18)); const s = (a.id ? 0.42 : 0.3) + Math.sin(this.time * 7) * 0.02; o.scale.set(s, 1, s * 0.9); }
+    am.opacity += ((a ? 0.55 : 0) - am.opacity) * Math.min(1, dt * 14); o.visible = am.opacity > 0.01;
   }
   prev = new Map<number, { x: number; y: number; z: number; yaw: number; state: string; move: string | null; roll: number; t: number }>();
   /** Zapamatuje polohy před krokem simulace; kreslí se plynule mezi kroky. */
@@ -352,7 +364,7 @@ export class Renderer {
       for (const q of list) { let o = map.get(q.id); if (!o) { o = mk(q); this.scene.add(o); map.set(q.id, o); } up(this.lerp(q, alpha), o); }
     };
     sync<Prop>(g.props, this.propViews, (p) => { const o = new THREE.Group(), m = propMesh(p.kind); m.rotation.y = ((p.id * 37) % 10) * 0.06 - 0.3; if (p.lying) o.userData.tip = 1; o.add(m); return o; }, (p, o) => {
-      const roll = p.kind === 'barrel' && (Math.hypot(p.vx, p.vz) > 0.4 || o.userData.tip); const s = (p.shake / 12) * 0.1 * Math.sin(p.shake * 1.7);
+      const roll = p.kind !== 'crate' && (p.lying || (p.kind === 'barrel' && Math.hypot(p.vx, p.vz) > 0.4) || o.userData.tip); const s = (p.shake / 12) * 0.1 * Math.sin(p.shake * 1.7);
       if (roll) { o.userData.tip = Math.min(1, (o.userData.tip ?? 0) + dt * 7); const m = o.children[0], t = o.userData.tip as number; m.position.set(0, -0.4 * t, 0); m.rotation.set(0, 0, 0); o.rotation.set(0, 0, 0); o.position.set(p.x, 0.4 + (0.285 - 0.4) * t + (1 - t) * 0, p.z); o.rotation.order = 'ZXY'; o.rotation.x = (Math.PI / 2) * t; o.rotation.z = -p.roll * t; } else { o.position.set(p.x, p.y, p.z); o.rotation.set(p.hz * s, 0, -p.hx * s); }
       this.phys?.setProp(p.id, p.x, p.z);
     }, (id) => this.phys?.setProp(id, 0, 0, true));
@@ -374,7 +386,9 @@ export class Renderer {
     const room = Math.max(0, HALF + 0.45 - halfW) + (asp > 1 && document.body.classList.contains('touch') ? 2.4 : 1.1);
     const wantX = g.cam + clamp(mid - g.cam, -room, room) + (this.focus > 0 ? clamp(this.focusX - g.cam, -1.4, 1.4) * Math.min(1, this.focus) : 0);
     const k = dt ? 1 - Math.exp(-dt * 4.2) : 1;
-    this.cx += (wantX - this.cx) * k;
+    // pohled předvídá: k dohánění se přičte vyhlazená rychlost hrdiny, takže při běhu nezůstává pozadu
+    const h = g.hero, go = ['idle', 'air', 'dodge'].includes(h.state) && !g.waveActive ? h.vx : 0; this.camV += (go - this.camV) * (1 - Math.exp(-dt * 6));
+    this.cx += (wantX + (this.camV * 1.08) / 4.2 - this.cx) * k;
     const D = (this.cam.userData.d = dt ? (this.cam.userData.d ?? dist) + (dist - (this.cam.userData.d ?? dist)) * k : dist) as number;
     const t = this.time, s = this.shake ** 2 * 0.16;
     const nx = (Math.sin(t * 61) + Math.sin(t * 97 + 2)) * 0.5 * s, ny = (Math.sin(t * 73 + 1) + Math.sin(t * 113)) * 0.5 * s;

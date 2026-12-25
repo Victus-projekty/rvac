@@ -54,8 +54,8 @@ export class Fx {
   }
   hit(x: number, y: number, z: number, dx: number, dz: number, pow: number, metal: boolean) {
     const c = metal ? '#ffe9b0' : '#ffc27a';
-    this.add({ x, y, z, life: 0.11, s0: 0.4 + pow * 0.7, s1: 0.7 + pow * 1.0, shape: 2, vx: R(0, 6) }, c, 1.5 + pow * 0.6);
-    this.add({ x, y, z, life: 0.17, s0: 0.25 + pow * 0.35, s1: 0.1 }, '#fff3dc', 1.2);
+    this.add({ x, y, z, life: 0.09, s0: 0.34 + pow * 0.5, s1: 0.55 + pow * 0.75, shape: 2, vx: R(0, 6) }, c, 1.3 + pow * 0.45); // záblesk zvýrazní místo rány, ale nezakryje postavy
+    this.add({ x, y, z, life: 0.13, s0: 0.2 + pow * 0.24, s1: 0.08 }, '#fff3dc', 1.2);
     if (pow > 0.55) this.add({ x, y, z, life: 0.26, s0: 0.2, s1: 1.1 + pow * 1.3, shape: 1, a: 0.6 }, c, 1.3);
     this.sparks(x, y, z, dx, dz, Math.round((metal ? 16 : 6) + pow * 12), metal ? '#ffc04a' : '#ffb27a', 4 + pow * 4);
     for (let i = 0; i < 5 + pow * 9; i++) this.add({ x, y, z, vx: dx * R(0.5, 3.4) + R(-1, 1), vy: R(0.4, 3), vz: dz * R(0.4, 2) + R(-1, 1), life: R(0.35, 0.8), s0: R(0.016, 0.036), s1: 0.012, grav: 10, a: 0.75, add: 0.35, stretch: 0.014, floor: true }, '#dfeaf2', 0.9); // kapky potu

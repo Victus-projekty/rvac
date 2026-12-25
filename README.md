@@ -28,7 +28,7 @@ npm run sim      # robot odehraje všechny čtvrti a ověří, že jdou dohrát
 npm run build    # typy + sestavení do dist/
 ```
 
-`/viewer.html` na vývojovém serveru ukazuje postavy a animace samostatně. `tools/motion.ts` nechá robota odehrát čtvrť a měří chyby v pohybu postav. `?shot` v adrese dovolí snímky obrazovky.
+`/viewer.html` na vývojovém serveru ukazuje postavy a animace samostatně. `tools/motion.ts` nechá robota odehrát čtvrť a měří chyby v pohybu postav. `tools/feel.ts` měří v prohlížeči krok, skok, kameru a zpomalení při libovolném počtu snímků za sekundu. `node tools/checks.ts` zkouší komba, dosah, směr hodu, odložení a dopady, `node tools/fights.ts` překryvy postav a obtížnost ve stovce rvaček. `?shot` v adrese dovolí snímky obrazovky.
 
 ## Jak je to postavené
 
