@@ -111,7 +111,7 @@ export class Renderer {
     this.clear(); setKeg(KEGS.has(g.stage.theme)); progress(0.05); await wait();
     const w = (this.world = buildWorld(g.stage.theme, g.stage.length)); mark('world'); progress(0.35); await wait();
     const fm = new THREE.MeshStandardMaterial({ ...FLOOR_TEX[g.stage.theme](), roughness: 1, metalness: 0, normalScale: new THREE.Vector2(1, 1).multiplyScalar(g.stage.theme === 'roof' ? 0.32 : 0.55) });
-    this.floorShader(fm); w.floor.material = fm; w.floor.receiveShadow = true; this.puddles = new Puddles(g.stage.length, w.wet, ['kamenice', 'hronov', 'market', 'roof'].indexOf(g.stage.theme) + 1); this.floorU.tP.value = this.puddles.tex; this.floorU.mP.value.set(...this.puddles.map); this.floorU.lim.value = this.puddles.lim; this.floorU.skyC.value.set(w.hemi.sky).multiplyScalar(0.16); for (const q of this.floorU.rip.value) q.z = -9; this.floorU.wet.value = w.wet; this.floorU.rain.value = w.rain ? 1 : 0;
+    this.floorShader(fm); w.floor.material = fm; w.floor.receiveShadow = true; this.puddles = new Puddles(g.stage.length, w.wet, ['kamenice', 'hronov', 'market', 'roof', 'orloj'].indexOf(g.stage.theme) + 1); this.floorU.tP.value = this.puddles.tex; this.floorU.mP.value.set(...this.puddles.map); this.floorU.lim.value = this.puddles.lim; this.floorU.skyC.value.set(w.hemi.sky).multiplyScalar(0.16); for (const q of this.floorU.rip.value) q.z = -9; this.floorU.wet.value = w.wet; this.floorU.rain.value = w.rain ? 1 : 0;
     this.scene.add(w.group, w.floor);
     this.scene.fog = new THREE.Fog(w.fog.color, w.fog.near, w.fog.far); this.scene.background = new THREE.Color(w.fog.color);
     this.scene.environment?.dispose(); this.scene.environment = this.pmrem.fromScene(w.env, 0.03).texture; this.scene.environmentIntensity = w.envPower;
@@ -236,7 +236,7 @@ export class Renderer {
 
   // ── události z pravidel hry ──
   event(e: Ev, g: Game) {
-    const fx = this.fx, z = e.z + 0.18;
+    this.world?.cue?.(e.n); const fx = this.fx, z = e.z + 0.18;
     const near = Math.abs(e.x - this.cx) < 9;
     switch (e.n) {
       case 'hit': case 'heavy': case 'clang': {
@@ -390,10 +390,12 @@ export class Renderer {
     // pohled předvídá: k dohánění se přičte vyhlazená rychlost hrdiny, takže při běhu nezůstává pozadu
     const h = g.hero, go = ['idle', 'air', 'dodge'].includes(h.state) && !g.waveActive ? h.vx : 0; this.camV += (go - this.camV) * (1 - Math.exp(-dt * 6));
     this.cx += (wantX + (this.camV * 1.08) / 4.2 - this.cx) * k;
-    const D = (this.cam.userData.d = dt ? (this.cam.userData.d ?? dist) + (dist - (this.cam.userData.d ?? dist)) * k : dist) as number;
+    let D = (this.cam.userData.d = dt ? (this.cam.userData.d ?? dist) + (dist - (this.cam.userData.d ?? dist)) * k : dist) as number;
     const t = this.time, s = this.shake ** 2 * 0.16;
     const nx = (Math.sin(t * 61) + Math.sin(t * 97 + 2)) * 0.5 * s, ny = (Math.sin(t * 73 + 1) + Math.sin(t * 113)) * 0.5 * s;
-    const visH = D * hf * 2, ty = clamp(visH * 0.31, 0.95, 1.9);
+    const visH = D * hf * 2; let ty = clamp(visH * 0.31, 0.95, 1.9);
+    // u vysokých staveb kamera odstoupí a zvedne pohled; na výšku držený displej je vidí i bez toho
+    const up = (this.world?.rise?.(this.cx) ?? 0) * clamp((10 - visH) / 3, 0, 1); D *= 1 + 0.3 * up; ty += 0.9 * up;
     this.cam.aspect = asp; this.cam.position.set(this.cx + nx + Math.sin(t * 0.4) * 0.03, ty + D * 0.135 + ny + Math.sin(t * 0.55) * 0.02, D); this.cam.lookAt(this.cx + nx * 0.6, ty + ny * 0.6, 0); this.cam.rotateZ(nx * 0.05);
     this.cam.updateProjectionMatrix(); this.cam.updateMatrixWorld();
     const w = this.world; if (!w) return;

@@ -1,6 +1,6 @@
 # Rváč
 
-Pouliční 3D bojovka v prohlížeči. Vojta projde čtyři čtvrti (Kamenice v Náchodě, náměstí v Hronově, Tržnice, Střechy) a na konci každé čeká šéf Baronova gangu. Vlastní postavy, svět, zvuk i hudba; všechno se generuje v kódu, projekt nemá žádné obrázky ani nahrávky.
+Pouliční 3D bojovka v prohlížeči. Vojta projde pět čtvrtí (Kamenice v Náchodě, náměstí v Hronově, Orloj na Horním náměstí v Olomouci, Tržnice, Střechy) a na konci každé čeká šéf Baronova gangu. Vlastní postavy, svět, zvuk i hudba; všechno se generuje v kódu, projekt nemá žádné obrázky ani nahrávky.
 
 ## Ovládání
 
@@ -41,6 +41,7 @@ npm run build    # typy + sestavení do dist/
 - `world.ts`, `textures.ts`, `models.ts`: čtvrti, povrchy, předměty.
 - `kamenice.ts`: 1. čtvrť podle skutečné ulice v Náchodě (severní strana od Karlova náměstí). Názvy obchodů jsou vymyšlené.
 - `hronov.ts`: 2. čtvrť, náměstí v Hronově (domy západní strany, kašna, divadlo, sloup, škola s věží).
+- `orloj.ts`: 3. čtvrť, Horní náměstí v Olomouci (měšťanské domy, divadlo, sloup Nejsvětější Trojice, Arionova kašna, radnice s orlojem). U sloupu a orloje se kamera zvedne (`rise`), příchod šéfa spustí odbíjení (`cue`).
 - `physics.ts`: krabice, trosky a skútry přes Rapier. Na výsledek souboje nemají vliv.
 - `render.ts`, `fx.ts`: Three.js, stíny, odrazy v kalužích, bloom, kamera, jiskry a prach. Při nízkém počtu snímků se kvalita sama sníží.
 - `hud.ts`, `audio.ts`, `main.ts`: ukazatele, zvuk, vstup a obrazovky.

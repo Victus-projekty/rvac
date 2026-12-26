@@ -297,7 +297,7 @@ function runAttack(g: Game, f: Fighter) {
       if (e.y - f.y > lo || f.y - e.y > 1.7) continue;
       f.hitSet.push(e.id); f.landed = true;
       const nx = mv.arc === -1 ? dx / d : fx * 0.75 + (dx / d) * 0.25, nz = mv.arc === -1 ? dz / d : fz * 0.75 + (dz / d) * 0.25;
-      const mul = f.hero ? 1 : 1 + g.stageIdx * 0.08;
+      const mul = f.hero ? 1 : 1 + g.stage.rank * 0.08;
       if (mv.dash && f.dur - f.t > 24 && f.move !== 'bDash') { f.vx *= 0.3; f.vz *= 0.3; f.t = Math.max(f.t, mv.dash[1]); }
       hurt(g, f, e, mv, nx, nz, f.move === 'smash' && f.carry ? THINGS[f.carry.kind].hit / mv.dmg : mul, lastHit);
       if (f.move === 'smash' && f.carry) { f.carry.hp--; if (f.carry.hp <= 0 && THINGS[f.carry.kind].brk) { const c = f.carry; f.carry = null; shatter(g, c.kind, c.drop, { x: f.x + fx * 0.8, z: f.z + fz * 0.8, y: 0.6 }, fx, fz, c.id); } }
@@ -625,7 +625,7 @@ function think(g: Game, f: Fighter) {
     if (h.x + f.ang * f.rad > g.cam + HALF - 0.3 || h.x + f.ang * f.rad < g.cam - HALF + 0.3) f.rad = 1.7;
     walkTo(f, clamp(h.x + f.ang * f.rad, g.cam - HALF + 0.4, g.cam + HALF - 0.4), clamp(h.z + f.strafe, ZMIN + 0.1, ZMAX - 0.1), d.walk * (Math.abs(f.x - h.x) > 3.4 ? 1.1 : 0.62));
     const used = g.fighters.filter((e) => e.token && e !== f).length;
-    const max = 1 + (g.stageIdx >= 1 ? 1 : 0) + (g.stageIdx >= 3 ? 1 : 0);
+    const max = 1 + (g.stage.rank >= 1 ? 1 : 0) + (g.stage.rank >= 3 ? 1 : 0);
     if (f.cool <= 0 && (used < max || d.boss) && Math.abs(f.x - g.cam) < HALF) {
       f.token = true; f.mode = 'strike'; f.modeT = 0;
       const list = f.phase2 && d.phase2 ? d.phase2 : d.combos;

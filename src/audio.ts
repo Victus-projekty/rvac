@@ -87,6 +87,7 @@ export function sfx(n: string, pan = 0, p = 1): void {
     case 'go': tone(740, 0.09, { type: 'triangle', v: 0.18, d: out(0, 0.2) }); tone(988, 0.16, { type: 'triangle', v: 0.18, at: t + 0.09, d: out(0, 0.2) }); break;
     case 'ui': tone(520, 0.06, { type: 'triangle', v: 0.13 }); break;
     case 'boss': { const d = out(0, 0.8); for (const f of [55, 82.4, 110, 164.8]) tone(f, 1.8, { type: 'sawtooth', v: 0.13, d }); noise(1.3, { c: 300, v: 0.5, d }); break; }
+    case 'midnight': { const d = out(0, 0.9); for (let i = 0; i < 12; i++) for (const [q, v, l] of [[0.5, 0.05, 2.2], [1, 0.09, 1.8], [1.19, 0.05, 1.2], [1.5, 0.03, 0.9], [2, 0.05, 0.8], [2.74, 0.02, 0.4]]) tone(233 * q, l, { v, at: t + 0.1 + i * 0.9, d }); break; }
     case 'respawn': [392, 523, 784].forEach((f, i) => tone(f, 0.4, { v: 0.16, at: t + i * 0.09, d: out(0, 0.6) })); break;
     case 'clear': [[392, 494, 587], [440, 554, 659], [523, 659, 784]].forEach((c, i) => c.forEach((f) => tone(f, i === 2 ? 1.5 : 0.3, { type: 'sawtooth', v: 0.075, at: t + i * 0.26, d: out(0, 0.6) }))); break;
     case 'gameover': [[220, 261, 330], [196, 233, 294], [165, 196, 247]].forEach((c, i) => c.forEach((f) => tone(f, 0.9, { type: 'triangle', v: 0.15, at: t + i * 0.5, d: out(0, 0.7) }))); break;
@@ -102,6 +103,8 @@ const SONGS: Song[] = [
   { bpm: 116, root: 49, chords: [[0, 3, 7, 14], [5, 8, 12, 15], [-2, 3, 5, 10], [-4, 0, 3, 8]], bass: 'x.xx.xx.x.xx.x.x', kick: 'x...x...x...x...', snare: '....x.......x...', hat: '..x...x...x...xx', lead: [null, null, 19, null, 17, null, 15, null, null, null, 14, null, 15, null, 10, null], cut: 1100 },
   { bpm: 98, root: 58, chords: [[0, 4, 7, 10], [5, 9, 12, 15], [-2, 2, 5, 8], [0, 3, 7, 10]], bass: 'x..xx...x..x.xx.', kick: 'x..x....x.x.....', snare: '....x..x....x...', hat: 'xxxxx.xxxxxxx.xx', lead: [12, null, 15, 16, null, null, 19, null, null, 17, null, 15, null, 12, null, null], cut: 1300 },
   { bpm: 126, root: 52, chords: [[0, 3, 7, 12], [1, 5, 8, 12], [-4, 0, 3, 8], [-1, 3, 6, 11]], bass: 'xxxxxxxxxxxxxxxx', kick: 'x..x..x.x..x..x.', snare: '....x.......x.x.', hat: 'x.x.x.x.x.x.x.xx', lead: [12, null, null, 13, null, null, 15, null, 19, null, 18, null, 15, null, 13, null], cut: 1500 },
+  // orloj: tikající hi-hat a melodie jako zvonkohra
+  { bpm: 120, root: 53, chords: [[0, 3, 7, 12], [-4, 0, 3, 8], [-7, -4, 0, 5], [-5, -1, 2, 7]], bass: 'x...x.x.x...x.xx', kick: 'x...x...x...x..x', snare: '....x.......x..x', hat: 'x.x.x.x.x.x.x.x.', lead: [24, null, 19, null, 15, null, 19, null, 20, null, 19, null, 14, null, 15, null], cut: 1200 },
 ];
 let song: Song | null = null, step = 0, nextT = 0, timer: number | null = null, heat = 0;
 export const setHeat = (h: number) => { heat = h; };
@@ -129,7 +132,7 @@ function schedule() {
 export function playMusic(i: number | null): void {
   if (!ctx) return;
   if (i === null) { song = null; if (timer !== null) { clearInterval(timer); timer = null; } return; }
-  if (song === SONGS[i % 4] && timer !== null) return;
-  song = SONGS[i % 4]; step = 0; nextT = ctx.currentTime + 0.06; timer ??= window.setInterval(schedule, 45);
+  if (song === SONGS[i % SONGS.length] && timer !== null) return;
+  song = SONGS[i % SONGS.length]; step = 0; nextT = ctx.currentTime + 0.06; timer ??= window.setInterval(schedule, 45);
 }
 export function pauseAudio(p: boolean): void { if (ctx) music.gain.setTargetAtTime(p ? 0.08 : 0.3, ctx.currentTime, 0.05); }

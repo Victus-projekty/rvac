@@ -3,8 +3,10 @@ import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
 const dir = resolve(process.argv[2] ?? '.'), N = Number(process.argv[3] ?? 24);
 const { newGame, update } = await import(pathToFileURL(dir + '/src/game.ts').href), { bot } = await import(pathToFileURL(dir + '/tools/bot.ts').href);
+const { STAGES } = await import(pathToFileURL(dir + '/src/stages.ts').href), only = process.argv[4], stages = STAGES.length;
 const c = { pary: 0, zakryt: 0, let: 0, letPrekryv: 0, letHrdina: 0, lezi: 0, leziPrekryv: 0, zran: 0, cas: 0, zivoty: 0, zasahy: 0 };
-for (let s = 0; s < 4; s++) for (let seed = 1; seed <= N; seed++) {
+for (let s = 0; s < stages; s++) for (let seed = 1; seed <= N; seed++) {
+  if (only && Number(only) !== s + 1) continue;
   const g = newGame(s, seed * 7919); g.lives = 99; let f = 0, hp = g.hero.hp;
   while (f < 21600 && g.stageIdx === s && g.phase !== 'win') {
     update(g, bot(g, f++)); if (g.hero.hp < hp) c.zran += hp - g.hero.hp; hp = g.hero.hp;
@@ -19,5 +21,5 @@ for (let s = 0; s < 4; s++) for (let seed = 1; seed <= N; seed++) {
   }
   c.cas += f / 60; c.zivoty += 99 - g.lives;
 }
-const n = 4 * N, p = (a: number, b: number) => ((100 * a) / b).toFixed(1) + ' %';
+const n = (only ? 1 : stages) * N, p = (a: number, b: number) => ((100 * a) / b).toFixed(1) + ' %';
 console.log(dir.split('/').pop(), `${n} běhů: zákryt soupeřů ${p(c.zakryt, c.pary)}, letící v někom ${p(c.letPrekryv, c.let)} (z toho v hrdinovi ${p(c.letHrdina, c.let)}), na ležícím ${p(c.leziPrekryv, c.lezi)} | obtížnost: čas ${(c.cas / n).toFixed(1)} s, ztracené zdraví ${(c.zran / n).toFixed(1)}, životy ${(c.zivoty / n).toFixed(2)}, zásahů ${(c.zasahy / n).toFixed(1)}`);

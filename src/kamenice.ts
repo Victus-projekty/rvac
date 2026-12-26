@@ -47,7 +47,7 @@ export const display = (r: () => number, k: Goods) => canvasTex(640, 460, (c) =>
   c.fillStyle = 'rgba(215,230,255,.09)'; for (const x of [40, 370]) { c.beginPath(); c.moveTo(x, 460); c.lineTo(x + 180, 0); c.lineTo(x + 250, 0); c.lineTo(x + 70, 460); c.fill(); }
 });
 /** Čítárna: regály s knihami a žlutá lampa. */
-const library = (r: () => number, lamp: number) => canvasTex(640, 460, (c) => {
+export const library = (r: () => number, lamp: number) => canvasTex(640, 460, (c) => {
   const g = c.createLinearGradient(0, 0, 0, 460); g.addColorStop(0, '#e8c489'); g.addColorStop(1, '#6b4326'); c.fillStyle = g; c.fillRect(0, 0, 640, 460);
   for (let s = 0; s < 4; s++) { let x = 10; const y = 190 + s * 68; while (x < 625) { const w = 6 + r() * 11, h = 34 + r() * 20; c.fillStyle = ['#6b2f28', '#2f4238', '#2c3a52', '#8a6a3c', '#4a2c3c', '#b8a582', '#7c4a2c', '#3c3834'][Math.floor(r() * 8)]; c.fillRect(x, y - h, w, h); x += w + 1; if (r() < 0.05) x += 16; } c.fillStyle = '#4a2c18'; c.fillRect(0, y, 640, 9); }
   c.fillStyle = '#4a2c18'; for (const x of [0, 212, 425, 632]) c.fillRect(x, 130, 9, 330);

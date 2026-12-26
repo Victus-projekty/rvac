@@ -9,7 +9,8 @@ import { STAGES } from './stages.ts';
 const $ = (id: string) => document.getElementById(id)!;
 const canvas = $('screen') as HTMLCanvasElement;
 const store = { get: (k: string) => { try { return localStorage.getItem('rvac.' + k); } catch { return null; } }, set: (k: string, v: string) => { try { localStorage.setItem('rvac.' + k, v); } catch { /* soukromé okno */ } } };
-let best = Number(store.get('best') ?? 0), reached = Math.min(3, Number(store.get('stage') ?? 0));
+let best = Number(store.get('best') ?? 0), reached = Math.min(STAGES.length - 1, Number(store.get('stage') ?? 0));
+if (!store.get('orloj')) { store.set('orloj', '1'); if (reached >= 3) store.set('stage', String(reached = STAGES.length - 1)); } // přibyla třetí čtvrť: uložený postup se posune
 let isTouch = matchMedia('(pointer: coarse)').matches || (navigator.maxTouchPoints > 0 && !matchMedia('(pointer: fine)').matches);
 document.body.classList.toggle('touch', isTouch);
 // tablet s klávesnicí nebo myší: ovládání se ukáže až po prvním dotyku
@@ -125,7 +126,7 @@ function titleMenu(keep = 0) {
   const list: Item[] = [{ t: 'Nová hra', f: () => void start(0) }];
   if (reached > 0) list.unshift({ t: 'Pokračovat', s: `${reached + 1}. ${STAGES[reached].name}`, f: () => void start(reached) });
   list.push({ t: 'Ovládání', f: () => menu(`<h2>Ovládání</h2>${MOVES_HTML()}`, [{ t: 'Zpět', f: () => titleMenu() }], { full: true, back: () => titleMenu() }) });
-  menu(`<h1>RVÁ<em>Č</em></h1><p>Baronův gang ovládl čtyři čtvrti. Vojta s tím dnes v noci skončí.</p>${best ? `<div class="best">Rekord ${best.toLocaleString('cs-CZ')}</div>` : ''}`, [...list, ...optItems(titleMenu, list.length)], { keep });
+  menu(`<h1>RVÁ<em>Č</em></h1><p>Baronův gang ovládl pět čtvrtí. Vojta s tím dnes v noci skončí.</p>${best ? `<div class="best">Rekord ${best.toLocaleString('cs-CZ')}</div>` : ''}`, [...list, ...optItems(titleMenu, list.length)], { keep });
 }
 function pause(keep = 0) {
   if (!game || screen !== 'play' || (game.phase !== 'play' && game.phase !== 'intro')) return;
@@ -142,7 +143,7 @@ const q0 = store.get('q');
 const R = new Renderer(canvas, q0 !== null ? Number(q0) : isTouch ? 1 : 2);
 R.auto = q0 === null;
 R.onStep = (x, run) => sfx('step', (x - R.cx) / 7, run ? 1.6 : 0.8);
-const TIPS = ['Úhyb na poslední chvíli zpomalí čas.', 'Kryt těsně před ranou ji odrazí a soupeře otřese.', 'Kopnutý sud srazí každého, kdo mu stojí v cestě.', 'Červený záblesk: tuhle ránu nevykryješ, uhni.', 'Otřeseného soupeře chytíš úderem. Hoď ho mezi ostatní.', 'Fousáč se rozběhne a sám se omráčí o kraj arény.', 'Sekáček jde odrazit zpátky na Řezníka.'];
+const TIPS = ['Úhyb na poslední chvíli zpomalí čas.', 'Kryt těsně před ranou ji odrazí a soupeře otřese.', 'Kopnutý sud srazí každého, kdo mu stojí v cestě.', 'Červený záblesk: tuhle ránu nevykryješ, uhni.', 'Otřeseného soupeře chytíš úderem. Hoď ho mezi ostatní.', 'Fousáč se rozběhne a sám se omráčí o kraj arény.', 'Hodinář se rozmáchne dokola. Buď blízko, nebo daleko, hlavně ne na konci ručičky.', 'Sekáček jde odrazit zpátky na Řezníka.'];
 let loading = false;
 async function load(g: Game) {
   loading = true; const L = $('load'); L.classList.remove('off'); $('loadTip').textContent = TIPS[Math.floor(Math.random() * TIPS.length)]; $('loadBar').style.width = '0';
@@ -151,7 +152,7 @@ async function load(g: Game) {
 }
 async function enter(g: Game) {
   game = g; screen = 'play'; paused = false; closeMenu(); clearBanner(); hudReset(); showHud(false); playMusic(null);
-  await load(g); shown = g.stageIdx; showHud(true); document.body.classList.add('play'); pauseAudio(false); playMusic(g.stageIdx);
+  await load(g); shown = g.stageIdx; showHud(true); document.body.classList.add('play'); pauseAudio(false); playMusic(g.stage.song);
   banner(g.stage.name.toUpperCase(), g.stage.sub, `${g.stageIdx + 1}. čtvrť`);
 }
 async function start(i: number) { sfx('go'); hints = new Set(); await enter(newGame(i, (Math.random() * 1e9) | 0)); }
@@ -173,7 +174,7 @@ function tutorial(g: Game) {
 const QUIET = new Set(['dmg', 'dizzyx']);
 function tick(g: Game) {
   R.snap(g); update(g, takeInput());
-  for (const e of g.events) { if (!QUIET.has(e.n)) sfx(e.n, (e.x - R.cx) / 6.5, e.p); R.event(e, g); hudEvent(e, g); if (e.n === 'clear') { playMusic(null); banner('VYČIŠTĚNO', `Skóre ${g.score.toLocaleString('cs-CZ')}`, g.stage.name, '', 3); } if (e.n === 'gameover' || e.n === 'win') playMusic(null); }
+  for (const e of g.events) { if (!QUIET.has(e.n)) sfx(e.n, (e.x - R.cx) / 6.5, e.p); R.event(e, g); if (e.n === 'boss' && g.stage.theme === 'orloj') sfx('midnight'); hudEvent(e, g); if (e.n === 'clear') { playMusic(null); banner('VYČIŠTĚNO', `Skóre ${g.score.toLocaleString('cs-CZ')}`, g.stage.name, '', 3); } if (e.n === 'gameover' || e.n === 'win') playMusic(null); }
   setHeat(g.boss ? 2 : g.waveActive ? 1 : 0); tutorial(g);
 }
 

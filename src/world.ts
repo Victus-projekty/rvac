@@ -1,9 +1,10 @@
-// Čtyři čtvrti ve 3D: geometrie, světla, obloha, pohyblivé kulisy.
+// Čtvrti ve 3D: geometrie, světla, obloha, pohyblivé kulisy.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Theme } from './stages.ts';
 import { kamenice } from './kamenice.ts';
 import { hronov } from './hronov.ts';
+import { orloj } from './orloj.ts';
 import { TEX, canvasTex, softDot, type Maps } from './textures.ts';
 
 export interface Lamp { x: number; y: number; z: number; color: string; power: number; range: number; flick?: number }
@@ -15,6 +16,8 @@ export interface World {
   hemi: { sky: string; ground: string; power: number }; fog: { color: string; near: number; far: number };
   env: THREE.Scene; envPower: number; exposure: number; bloom: number; wet: number; grade: { lift: string; gain: string; sat: number };
   floor: THREE.Mesh; back: number; water: string; update(t: number, dt: number, cam: number): void; rain: boolean; motes: string;
+  /** Kde se má kamera zvednout a odstoupit (0 až 1), aby se vešla vysoká stavba. */
+  rise?(x: number): number; /** Událost ze hry, na kterou reagují kulisy. */ cue?(name: string): void;
   dispose(): void;
 }
 type RND = () => number;
@@ -366,5 +369,5 @@ function roof(L: number): World {
     dispose: disposer(b.group),
   };
 }
-export const FLOOR_TEX: Record<Theme, () => Maps> = { kamenice: TEX.sett, hronov: TEX.pave, station: TEX.slabs, docks: TEX.asphalt, market: TEX.cobble, roof: TEX.tar };
-export function buildWorld(theme: Theme, L: number): World { return { kamenice, hronov, station, docks, market, roof }[theme](L); }
+export const FLOOR_TEX: Record<Theme, () => Maps> = { kamenice: TEX.sett, hronov: TEX.pave, orloj: TEX.sett, station: TEX.slabs, docks: TEX.asphalt, market: TEX.cobble, roof: TEX.tar };
+export function buildWorld(theme: Theme, L: number): World { return { kamenice, hronov, orloj, station, docks, market, roof }[theme](L); }
